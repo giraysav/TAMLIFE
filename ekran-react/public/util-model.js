@@ -79,11 +79,47 @@
       kaydedilmez: "The file is read only on this screen; nothing is saved and assignments stay unchanged.", yetersiz: "—"
     }
   };
+  Object.assign(M.tr, {
+    modelAciklama: "Her müşterinin aylık efor saati ile her TAM'ın kullanılabilir saati karşılaştırılır; doluluk = yük ÷ kapasite. TAM'lar 8 saat çalışır ama SPOC olarak 7/24 ulaşılabilirdir: kayıtlar açıldığı saate göre mesai içi / dışı sayılır, müşteri kritikliği ve sektör iletişim yükünü artırır. Dengeleme, en az müşteri taşıyarak tüm TAM'ları ekip ortalamasının ±bandına çeker. Hiçbir şey kaydedilmez: skor, atama ve ayarlar değişmez.",
+    spocBaslik: "7/24 (SPOC) erişilebilirlik",
+    spocMetin: function (p) { return "TAM'lar " + p.gunluk_saat + " saat çalışır ama müşterilere 7/24 ulaşılabilir. Her kayıt açıldığı saate göre mesai içi / dışı sayılır (hafta içi " + p.mesai_bas + ":00–" + p.mesai_bit + ":00 dışı ve hafta sonu = mesai dışı); mesai dışı saat yükte " + p.mesai_disi_carpan + " kat sayılır. Ayrıca her müşteri kritikliğine göre sabit bir 7/24 erişilebilirlik yükü getirir. TAM'ın mesai dışı yükü, sürdürülebilir nöbet kapasitesiyle (ayda " + p.nobet_kapasite_saat + " saat) karşılaştırılır."; },
+    kpiNobet: "7/24 nöbet doluluğu", kpiNobetAlt: function (s, k) { return Math.round(s) + " saat mesai dışı · " + Math.round(k) + " saat nöbet kapasitesi"; },
+    kpiMesaiDisi: "Mesai dışı pay", kpiMesaiDisiAlt: function (s, t) { return Math.round(s) + " / " + Math.round(t) + " saat yük mesai dışında"; },
+    mesaiDisi: "Mesai dışı (saat)", nobetDoluluk: "7/24 nöbet doluluğu", kritikM: "Kritik / yüksek", kritiklik: "Kritiklik", sektor: "Sektör", fatura: "Fatura", carpan: "Çarpan", nobet: "7/24",
+    mesaiDisiOran: "Mesai dışı %", yukK: "Yük (saat)", tumMusteriler: "Tüm müşteriler", ara: "Müşteri / TAM / sektör ara…", gosterilen: function (n, t) { return n + " / " + t + " müşteri"; },
+    kapsamBaslik: "Veri kapsamı",
+    kapsamMetin: function (k) { return "Fatura verisi: " + k.fatura + "/" + k.musteri + " müşteri · Sektör girilmemiş: " + k.sektor_bos + " · Kritik CI işaretli: " + k.kritik_ci + " · Erken uyarı sinyali olan: " + k.erken_uyari + " · Kayıt saati olan: " + k.kayit_saati; },
+    kapsamUyari: function (k) { return "Fatura hacmi yalnız " + k.fatura + " müşteri için yüklü; diğerlerinde fatura etkisi 0 sayılıyor. Kritik CI işareti de çok az müşteride var (" + k.kritik_ci + "); kritiklik ağırlıklı olarak segmentten ve erken uyarıdan geliyor."; },
+    kritikSeviye: { kritik: "Kritik", yuksek: "Yüksek", orta: "Orta", standart: "Standart" }, sektorSinifi: { yuksek: "Yüksek duyarlılık", orta: "Orta", standart: "Standart" },
+    grNobet: "7/24 (SPOC) erişilebilirlik", grKritik: "İletişim kritikliği ve sektör", grFatura: "Fatura hacmi (aylık ek saat)",
+    nasilMetin: "Müşteri eforu (saat/ay) = iletişim yükü [kademe tabanı (final skordan) + şikayet ve talep (TAM payı kadar) + alarm (tavanlı) + 7/24 erişilebilirlik] × (sektör × iletişim kritikliği çarpanı) + yapısal yük [fatura hacmi basamağı + lokasyon/servis karmaşıklığı + aylık rapor süresi × rapor birimi]. Kayıtların mesai dışı oranı gerçek açılış saatlerinden gelir; mesai dışı saat yükte çarpanla ağırlanır. İletişim kritikliği: segment SA/PA +1, kritik işaretli CI +1, erken uyarı kritik +2 / yüksek +1, fatura ≥ 4 milyon TL +1; 3+ kritik, 2 yüksek, 1 orta. TAM kapasitesi = bu ayın çalışılabilir günü (izin ve tatil düşülür) × günlük saat × (1 − idari pay). Doluluk = yük ÷ kapasite; hedef %80 civarıdır, çünkü doluluk bunun üstüne çıktıkça bekleme hızla artar. Denge bandı: her TAM'ın doluluğu ekip ortalamasının ±%10'u içinde olmalı."
+  });
+  Object.assign(M.en, {
+    modelAciklama: "Each customer's monthly effort hours are compared with each TAM's available hours; utilization = load ÷ capacity. TAMs work 8 hours but are reachable 24/7 as SPOC: records are classed in/out of working hours by the time they were opened, and customer criticality and sector raise the communication load. Balancing moves as few customers as possible to bring every TAM within ± a band of the team average. Nothing is saved: scores, assignments and settings stay unchanged.",
+    spocBaslik: "24/7 (SPOC) availability",
+    spocMetin: function (p) { return "TAMs work " + p.gunluk_saat + " hours but are reachable 24/7. Each record counts as in/out of hours by the time it was opened (weekdays " + p.mesai_bas + ":00–" + p.mesai_bit + ":00 are working hours; the rest and weekends are not); out-of-hours time counts " + p.mesai_disi_carpan + "× in the load. Every customer also brings a fixed 24/7 availability load by criticality. A TAM's out-of-hours load is compared with a sustainable on-call capacity (" + p.nobet_kapasite_saat + " h per month)."; },
+    kpiNobet: "24/7 on-call utilization", kpiNobetAlt: function (s, k) { return Math.round(s) + " h out of hours · " + Math.round(k) + " h on-call capacity"; },
+    kpiMesaiDisi: "Out-of-hours share", kpiMesaiDisiAlt: function (s, t) { return Math.round(s) + " / " + Math.round(t) + " h of load is out of hours"; },
+    mesaiDisi: "Out of hours (h)", nobetDoluluk: "24/7 on-call utilization", kritikM: "Critical / high", kritiklik: "Criticality", sektor: "Sector", fatura: "Invoice", carpan: "Factor", nobet: "24/7",
+    mesaiDisiOran: "Out-of-hours %", yukK: "Load (h)", tumMusteriler: "All customers", ara: "Search customer / TAM / sector…", gosterilen: function (n, t) { return n + " / " + t + " customers"; },
+    kapsamBaslik: "Data coverage",
+    kapsamMetin: function (k) { return "Invoice data: " + k.fatura + "/" + k.musteri + " customers · Sector missing: " + k.sektor_bos + " · Critical CI flagged: " + k.kritik_ci + " · With early-warning signal: " + k.erken_uyari + " · With record times: " + k.kayit_saati; },
+    kapsamUyari: function (k) { return "Invoice volume is loaded for only " + k.fatura + " customers; the invoice effect counts as 0 for the others. Critical-CI flags are also rare (" + k.kritik_ci + "); criticality mostly comes from segment and early warning."; },
+    kritikSeviye: { kritik: "Critical", yuksek: "High", orta: "Medium", standart: "Standard" }, sektorSinifi: { yuksek: "High sensitivity", orta: "Medium", standart: "Standard" },
+    grNobet: "24/7 (SPOC) availability", grKritik: "Communication criticality and sector", grFatura: "Invoice volume (extra hours per month)",
+    nasilMetin: "Customer effort (h/month) = communication load [tier base (from the final score) + complaints and requests (the share needing a TAM) + alarms (capped) + 24/7 availability] × (sector × communication-criticality factor) + structural load [invoice-volume step + location/service complexity + monthly report time × report units]. The out-of-hours share comes from the real opening times of records; out-of-hours time is weighted in the load. Communication criticality: segment SA/PA +1, critical-flagged CI +1, early warning critical +2 / high +1, invoice ≥ 4 million TL +1; 3+ critical, 2 high, 1 medium. TAM capacity = this month's workable days (leave and holidays removed) × hours per day × (1 − admin share). Utilization = load ÷ capacity; the target is about 80% because waiting grows quickly above it. Balance band: every TAM's utilization within ±10% of the team average."
+  });
+
   var DURUM_RENK = { asiri: [C.kirmizi, C.kirmiziZ], yuksek: [C.amber, C.amberZ], dengeli: [C.yesil, C.yesilZ], dusuk: [C.mavi, C.maviZ] };
   var PARAMETRELER = [
     { gr: "grKapasite", alan: [
-      { k: "gunluk_saat", tr: "Günlük saat", en: "Hours per day", adim: 0.5 }, { k: "idari_pay", tr: "İdari pay (%)", en: "Admin share (%)", yuzde: true },
+      { k: "gunluk_saat", tr: "Günlük saat (mesai)", en: "Hours per day (working)", adim: 0.5 }, { k: "idari_pay", tr: "İdari pay (%)", en: "Admin share (%)", yuzde: true },
       { k: "hedef_doluluk", tr: "Hedef doluluk (%)", en: "Target utilization (%)", yuzde: true }, { k: "denge_bandi", tr: "Denge bandı ± (%)", en: "Balance band ± (%)", yuzde: true }] },
+    { gr: "grNobet", alan: [
+      { k: "mesai_bas", tr: "Mesai başlangıcı (saat)", en: "Working hours start (h)" }, { k: "mesai_bit", tr: "Mesai bitişi (saat)", en: "Working hours end (h)" },
+      { k: "mesai_disi_carpan", tr: "Mesai dışı saat çarpanı", en: "Out-of-hours multiplier", adim: 0.1 }, { k: "nobet_kapasite_saat", tr: "Nöbet kapasitesi (saat/ay)", en: "On-call capacity (h/month)", adim: 1 },
+      { k: "nobet_kritik_saat", tr: "7/24 yük · kritik (saat/ay)", en: "24/7 load · critical (h/month)", adim: 0.25 }, { k: "nobet_yuksek_saat", tr: "7/24 yük · yüksek", en: "24/7 load · high", adim: 0.25 },
+      { k: "nobet_orta_saat", tr: "7/24 yük · orta", en: "24/7 load · medium", adim: 0.25 }, { k: "nobet_standart_saat", tr: "7/24 yük · standart", en: "24/7 load · standard", adim: 0.05 }] },
     { gr: "grEfor", alan: [
       { k: "kademe_yuksek_saat", tr: "Yüksek kademe (saat/ay)", en: "High tier (h/month)", adim: 0.5 }, { k: "kademe_orta_saat", tr: "Orta kademe (saat/ay)", en: "Medium tier (h/month)", adim: 0.5 },
       { k: "kademe_standart_saat", tr: "Standart kademe (saat/ay)", en: "Standard tier (h/month)", adim: 0.5 }, { k: "esik_yuksek", tr: "Yüksek eşik (skor ≥)", en: "High threshold (score ≥)" },
@@ -92,7 +128,15 @@
       { k: "insan_tavan_saat", tr: "Şikayet/talep tavanı (saat/ay)", en: "Complaint/request cap (h/month)", adim: 0.5 }, { k: "alarm_dk", tr: "Alarm (dk/alarm)", en: "Alarm (min each)", adim: 0.5 },
       { k: "alarm_tavan_saat", tr: "Alarm tavanı (saat/ay)", en: "Alarm cap (h/month)", adim: 0.5 }, { k: "lokasyon_saat", tr: "Lokasyon (saat/ay)", en: "Location (h/month)", adim: 0.01 },
       { k: "servis_saat", tr: "Servis kategorisi (saat/ay)", en: "Service category (h/month)", adim: 0.05 }, { k: "karmasiklik_tavan", tr: "Karmaşıklık tavanı (saat/ay)", en: "Complexity cap (h/month)", adim: 0.5 },
-      { k: "rapor_saat", tr: "Aylık rapor (saat)", en: "Monthly report (h)", adim: 0.25 }] },
+      { k: "rapor_saat", tr: "Aylık rapor süresi (saat / rapor)", en: "Monthly report time (h / report)", adim: 0.25 }] },
+    { gr: "grFatura", alan: [
+      { k: "fatura_1m_saat", tr: "≥ 1 milyon TL", en: "≥ 1 million TL", adim: 0.25 }, { k: "fatura_2m_saat", tr: "≥ 2 milyon TL", en: "≥ 2 million TL", adim: 0.25 },
+      { k: "fatura_4m_saat", tr: "≥ 4 milyon TL", en: "≥ 4 million TL", adim: 0.25 }, { k: "fatura_8m_saat", tr: "≥ 8 milyon TL", en: "≥ 8 million TL", adim: 0.25 }] },
+    { gr: "grKritik", alan: [
+      { k: "kritik_carpan", tr: "Kritik iletişim çarpanı", en: "Critical factor", adim: 0.05 }, { k: "yuksek_carpan", tr: "Yüksek", en: "High", adim: 0.05 },
+      { k: "orta_carpan", tr: "Orta", en: "Medium", adim: 0.05 }, { k: "standart_carpan", tr: "Standart", en: "Standard", adim: 0.05 },
+      { k: "sektor_yuksek_carpan", tr: "Sektör · yüksek duyarlılık", en: "Sector · high sensitivity", adim: 0.05 }, { k: "sektor_orta_carpan", tr: "Sektör · orta", en: "Sector · medium", adim: 0.05 },
+      { k: "carpan_tavan", tr: "Toplam çarpan tavanı", en: "Total factor cap", adim: 0.05 }] },
     { gr: "grDenge", alan: [{ k: "en_cok_tasima", tr: "En çok taşıma / takas", en: "Max moves / swaps" }] }
   ];
 
@@ -265,43 +309,90 @@
       ], sat));
       return k;
     }
+    function kritikRozet(c) {
+      var renk = { kritik: [C.kirmizi, C.kirmiziZ], yuksek: [C.amber, C.amberZ], orta: [C.mavi, C.maviZ], standart: [C.ikincil, C.zemin] }[c.kritiklik] || [C.ikincil, C.zemin];
+      var z = rozet(renk[0], renk[1], m.kritikSeviye[c.kritiklik] || c.kritiklik);
+      if (c.kritiklik_nedenleri && c.kritiklik_nedenleri.length) z.title = c.kritiklik_nedenleri.join(" · ");
+      return z;
+    }
+    function musteriKolonlari() {
+      return [
+        { baslik: m.ad, hucre: function (c) { return c.ad; }, stil: "font-weight:700;max-width:260px" },
+        { baslik: m.sektor, hucre: function (c) { var z = el("span", "", c.sektor || "—"); z.title = m.sektorSinifi[c.sektor_sinifi] || ""; return z; } },
+        { baslik: m.tam, hucre: function (c) { return c.tam || "—"; } },
+        { baslik: m.kritiklik, hucre: kritikRozet },
+        { baslik: m.skor, hucre: function (c) { return c.skor == null ? "—" : sayiMetni(c.skor, dil); }, sag: true },
+        { baslik: m.taban, hucre: function (c) { return sayiMetni(c.taban, dil); }, sag: true },
+        { baslik: m.insan, hucre: function (c) { return sayiMetni(c.insan, dil); }, sag: true },
+        { baslik: m.alarm, hucre: function (c) { return sayiMetni(c.alarm, dil); }, sag: true },
+        { baslik: m.nobet, hucre: function (c) { return sayiMetni(c.nobet, dil); }, sag: true },
+        { baslik: m.carpan, hucre: function (c) { return "×" + sayiMetni(c.carpan, dil, 2); }, sag: true },
+        { baslik: m.fatura, hucre: function (c) { return c.fatura_tl ? sayiMetni(c.fatura_tl / 1e6, dil, 1) + " M₺ · +" + sayiMetni(c.fatura, dil) : "—"; }, sag: true },
+        { baslik: m.karma, hucre: function (c) { return sayiMetni(c.karmasiklik, dil); }, sag: true },
+        { baslik: m.rapor, hucre: function (c) { return sayiMetni(c.rapor, dil); }, sag: true },
+        { baslik: m.mesaiDisiOran, hucre: function (c) { return yuzde(c.mesai_disi_oran, dil); }, sag: true },
+        { baslik: m.toplam, hucre: function (c) { return sayiMetni(c.saat, dil); }, sag: true },
+        { baslik: m.yukK, hucre: function (c) { return sayiMetni(c.yuk, dil); }, sag: true, stil: "font-weight:900" }
+      ];
+    }
+    function tumMusteriler(r) {
+      var det = el("details", KART + ";padding:12px 14px");
+      det.open = !!d.tumAcik; det.addEventListener("toggle", function () { d.tumAcik = det.open; });
+      det.appendChild(el("summary", "cursor:pointer;font-size:13px;font-weight:900;color:" + C.navy, m.tumMusteriler + " (" + r.musteriler.length + ")"));
+      var kap = el("div", "display:grid;gap:8px;margin-top:10px");
+      var gi = el("input", GIRDI + ";max-width:360px"); gi.type = "search"; gi.placeholder = m.ara; gi.value = d.ara || "";
+      var sonuc = el("div"), say = el("div", "font-size:12px;font-weight:700;color:" + C.soluk);
+      var yerel = dil === "en" ? "en-US" : "tr-TR";
+      function liste() {
+        var q = (d.ara || "").toLocaleLowerCase(yerel);
+        var sat = r.musteriler.filter(function (c) { return !q || [c.ad, c.tam, c.sektor].join(" ").toLocaleLowerCase(yerel).indexOf(q) >= 0; });
+        sonuc.textContent = ""; sonuc.appendChild(tablo("", musteriKolonlari(), sat)); say.textContent = m.gosterilen(sat.length, r.musteriler.length);
+      }
+      gi.addEventListener("input", function () { d.ara = gi.value; liste(); });
+      kap.appendChild(gi); kap.appendChild(say); kap.appendChild(sonuc); det.appendChild(kap); liste();
+      return det;
+    }
+    function bilgiKarti(baslik, metin, amber) {
+      var k = el("div", KART + ";padding:12px 14px;display:grid;gap:4px" + (amber ? ";border-color:" + C.amber + "55;background:" + C.amberZ : ""));
+      k.appendChild(el("h3", "margin:0;font-size:13px;font-weight:900;color:" + (amber ? C.amber : C.navy), baslik));
+      k.appendChild(el("p", "margin:0;font-size:13px;line-height:1.55;color:" + C.ikincil, metin));
+      return k;
+    }
     function icerik(r) {
       var f = document.createDocumentFragment();
-      var o = r.ozet, dol = o.ekip_doluluk;
+      var o = r.ozet, dol = o.ekip_doluluk, p = r.parametreler;
       f.appendChild(kutuSerit([
         kutu(m.kpiTam, sayiMetni(o.tam, dil, 0), ""), kutu(m.kpiMusteri, sayiMetni(o.musteri, dil, 0), m.kpiMusteriAlt(o.atanmamis)),
-        kutu(m.kpiDoluluk, yuzde(dol, dil), m.kpiDolulukAlt(o.toplam_saat, o.toplam_kapasite), dol > 1 ? C.kirmizi : dol > r.parametreler.hedef_doluluk ? C.amber : C.yesil),
+        kutu(m.kpiDoluluk, yuzde(dol, dil), m.kpiDolulukAlt(o.toplam_saat, o.toplam_kapasite), dol > 1 ? C.kirmizi : dol > p.hedef_doluluk ? C.amber : C.yesil),
+        kutu(m.kpiNobet, yuzde(o.nobet_doluluk, dil), m.kpiNobetAlt(o.mesai_disi_saat, r.tamlar.reduce(function (a, t) { return a + t.nobet_kapasite; }, 0)), o.nobet_doluluk > 1 ? C.kirmizi : o.nobet_doluluk > p.hedef_doluluk ? C.amber : C.yesil),
+        kutu(m.kpiMesaiDisi, yuzde(o.mesai_disi_pay, dil), m.kpiMesaiDisiAlt(o.mesai_disi_saat, o.gercek_saat)),
         kutu(m.kpiDenge, yuzde(r.denge.once.cv, dil) + " → " + yuzde(r.denge.sonra.cv, dil), m.cv + ": " + m.simdi + " → " + m.oneriSonrasi),
-        kutu(m.kpiBant, r.denge.once.bant_ici + " → " + r.denge.sonra.bant_ici, "/ " + r.tamlar.length + " · ±" + Math.round(r.parametreler.denge_bandi * 100) + "%")
+        kutu(m.kpiBant, r.denge.once.bant_ici + " → " + r.denge.sonra.bant_ici, "/ " + r.tamlar.length + " · ±" + Math.round(p.denge_bandi * 100) + "%")
       ]));
+      f.appendChild(bilgiKarti(m.spocBaslik, m.spocMetin(p), false));
+      var kp = r.veri_kapsami;
+      f.appendChild(bilgiKarti(m.kapsamBaslik, m.kapsamMetin(kp) + (kp.fatura < kp.musteri * 0.2 ? " — " + m.kapsamUyari(kp) : ""), kp.fatura < kp.musteri * 0.2));
       var olcek = Math.max(1.3, r.tamlar.reduce(function (a, t) { return Math.max(a, t.doluluk); }, 0) * 1.05);
+      var olcekN = Math.max(1.3, r.tamlar.reduce(function (a, t) { return Math.max(a, t.nobet_doluluk); }, 0) * 1.05);
       var sonraAd = {}; r.sonra.forEach(function (s) { sonraAd[s.ad] = s.doluluk; });
-      var hedef = r.parametreler.hedef_doluluk;
+      var hedef = p.hedef_doluluk;
       f.appendChild(tablo(m.tamTablo + " — " + Math.round(hedef * 100) + "% " + m.hedefCizgi + " (yeşil), 100% (kırmızı)", [
         { baslik: m.tam, hucre: function (t) { return t.ad; }, stil: "font-weight:800;color:" + C.navy },
         { baslik: m.musteri, hucre: function (t) { return t.musteri; }, sag: true },
-        { baslik: m.yuk, hucre: function (t) { return sayiMetni(t.saat, dil, 0); }, sag: true },
+        { baslik: m.yukK, hucre: function (t) { return sayiMetni(t.yuk, dil, 0); }, sag: true },
         { baslik: m.kapasite, hucre: function (t) { return sayiMetni(t.kapasite, dil, 0); }, sag: true },
         { baslik: m.doluluk + "  (" + m.simdi + " → " + m.oneriSonrasi + ")", hucre: function (t) { return dolulukCubugu(t.doluluk, t.durum, hedef, olcek, sonraAd[t.ad], dil); } },
         { baslik: m.ekibe, hucre: function (t) { return rozet(t.bant_ici ? C.yesil : C.amber, t.bant_ici ? C.yesilZ : C.amberZ, isaretli(t.ekibe_gore, dil)); } },
         { baslik: m.durum, hucre: function (t) { var c = DURUM_RENK[t.durum]; return rozet(c[0], c[1], m[t.durum]); } },
+        { baslik: m.mesaiDisi, hucre: function (t) { return sayiMetni(t.mesai_disi, dil, 0) + " · " + yuzde(t.mesai_disi_pay, dil); }, sag: true },
+        { baslik: m.nobetDoluluk, hucre: function (t) { return dolulukCubugu(t.nobet_doluluk, t.nobet_durum, hedef, olcekN, null, dil); } },
+        { baslik: m.kritikM, hucre: function (t) { return t.kritiklikler.kritik + " / " + t.kritiklikler.yuksek; }, sag: true },
         { baslik: m.kademe, hucre: function (t) { return t.kademeler.yuksek + "/" + t.kademeler.orta + "/" + t.kademeler.standart; }, sag: true },
         { baslik: m.mevcut, hucre: function (t) { return t.mevcut_agirlik == null ? "—" : sayiMetni(t.mevcut_agirlik, dil); }, sag: true }
       ], r.tamlar));
       f.appendChild(denge(r));
-      f.appendChild(tablo(m.enYuksek, [
-        { baslik: m.ad, hucre: function (c) { return c.ad; }, stil: "font-weight:700;max-width:300px" },
-        { baslik: m.segment, hucre: function (c) { return c.segment || "—"; } },
-        { baslik: m.tam, hucre: function (c) { return c.tam || "—"; } },
-        { baslik: m.skor, hucre: function (c) { return c.skor == null ? "—" : sayiMetni(c.skor, dil); }, sag: true },
-        { baslik: m.kademeK, hucre: function (c) { return c.kademe; } },
-        { baslik: m.taban, hucre: function (c) { return sayiMetni(c.taban, dil); }, sag: true },
-        { baslik: m.insan, hucre: function (c) { return sayiMetni(c.insan, dil); }, sag: true },
-        { baslik: m.alarm, hucre: function (c) { return sayiMetni(c.alarm, dil); }, sag: true },
-        { baslik: m.karma, hucre: function (c) { return sayiMetni(c.karmasiklik, dil); }, sag: true },
-        { baslik: m.rapor, hucre: function (c) { return sayiMetni(c.rapor, dil); }, sag: true },
-        { baslik: m.toplam, hucre: function (c) { return sayiMetni(c.saat, dil); }, sag: true, stil: "font-weight:900" }
-      ], r.en_yuksek_efor));
+      f.appendChild(tablo(m.enYuksek, musteriKolonlari(), r.en_yuksek_efor));
+      f.appendChild(tumMusteriler(r));
       return f;
     }
     function ciz() {

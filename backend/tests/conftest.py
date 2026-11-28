@@ -44,11 +44,13 @@ from app.db import engine, oturum  # noqa: E402
 from app.kullanicilar import parola_ozeti  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import (  # noqa: E402
-    AppSetting, AppUser, AuditEvent, Base, Customer, CustomerCi, OnedeskRecord, ReportCircuit, ReportCircuitData, ReportCmdb, UserNotification,
+    AppSetting, AppUser, AuditEvent, Base, Customer, CustomerCi, CustomerCiFlag, OnedeskRecord, ReportCircuit, ReportCircuitData, ReportCmdb,
+    ScoringExclusion, UrunTutarOzet, UserNotification,
 )
 from app.musteri import erken_uyari  # noqa: E402
 from app.ortak import simdi  # noqa: E402
 from app.security import limiter  # noqa: E402
+from app.skor import kapasite  # noqa: E402
 
 PAROLA = "Dogru-Parola-123"
 ORIGIN = "http://testserver"
@@ -75,7 +77,7 @@ def _temiz() -> Iterator[None]:
     musteri_alani._alan.set(musteri_alani.TUMU)  # Customer silmesi alana suzulmesin (Toptan kartlari da silinsin)
     try:
         with oturum() as db:
-            for tablo in (UserNotification, ReportCircuitData, ReportCircuit, ReportCmdb, CustomerCi, AppSetting, OnedeskRecord, AuditEvent, Customer, AppUser):
+            for tablo in (UserNotification, ReportCircuitData, ReportCircuit, ReportCmdb, CustomerCi, CustomerCiFlag, UrunTutarOzet, ScoringExclusion, AppSetting, OnedeskRecord, AuditEvent, Customer, AppUser):
                 db.execute(delete(tablo))
             db.commit()
     finally:
@@ -83,6 +85,7 @@ def _temiz() -> Iterator[None]:
     limiter.reset()
     oturum_deposu._STORE.clear()
     erken_uyari._onbellek = None
+    kapasite.onbellek_temizle()
     yield
 
 
