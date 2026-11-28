@@ -80,34 +80,54 @@
     }
   };
   Object.assign(M.tr, {
-    modelAciklama: "Her müşterinin aylık efor saati ile her TAM'ın kullanılabilir saati karşılaştırılır; doluluk = yük ÷ kapasite. TAM'lar 8 saat çalışır ama SPOC olarak 7/24 ulaşılabilirdir: kayıtlar açıldığı saate göre mesai içi / dışı sayılır, müşteri kritikliği ve sektör iletişim yükünü artırır. Dengeleme, en az müşteri taşıyarak tüm TAM'ları ekip ortalamasının ±bandına çeker. Hiçbir şey kaydedilmez: skor, atama ve ayarlar değişmez.",
-    spocBaslik: "7/24 (SPOC) erişilebilirlik",
-    spocMetin: function (p) { return "TAM'lar " + p.gunluk_saat + " saat çalışır ama müşterilere 7/24 ulaşılabilir. Her kayıt açıldığı saate göre mesai içi / dışı sayılır (hafta içi " + p.mesai_bas + ":00–" + p.mesai_bit + ":00 dışı ve hafta sonu = mesai dışı); mesai dışı saat yükte " + p.mesai_disi_carpan + " kat sayılır. Ayrıca her müşteri kritikliğine göre sabit bir 7/24 erişilebilirlik yükü getirir. TAM'ın mesai dışı yükü, sürdürülebilir nöbet kapasitesiyle (ayda " + p.nobet_kapasite_saat + " saat) karşılaştırılır."; },
-    kpiNobet: "7/24 nöbet doluluğu", kpiNobetAlt: function (s, k) { return Math.round(s) + " saat mesai dışı · " + Math.round(k) + " saat nöbet kapasitesi"; },
+    modelAciklama: "Her müşterinin aylık efor saati ile her TAM'ın kullanılabilir saati karşılaştırılır; doluluk = yük ÷ kapasite. TAM'lar 8 saat çalışır ama SPOC olarak mesai dışında (17:00 sonrası, hafta sonu) her an aranabilir ve eskalasyon yapılabilir. Mesai dışı yük, kayıtların gerçek açılış saatlerinden ve bir eskalasyon kural setinden hesaplanır. Müşteri kritikliği ve sektör iletişim yükünü artırır. Dengeleme, en az müşteri taşıyarak tüm TAM'ları ekip ortalamasının ±bandına çeker. Hiçbir şey kaydedilmez: skor, atama ve ayarlar değişmez.",
+    spocBaslik: "7/24 SPOC: mesai dışı eskalasyon kural seti",
+    spocMetin: function (p) { return "TAM'lar " + p.gunluk_saat + " saat çalışır (" + p.mesai_bas + ":00–" + p.mesai_bit + ":00) ama SPOC olarak her an aranabilir ve eskalasyon yapılabilir. Her kayıt açıldığı saate göre mesai içi / akşam / hafta sonu sayılır. Mesai içi kayıtlar normal efora girer; mesai dışı kayıtlar aşağıdaki kural setiyle TAM'ın beklenen aranma / eskalasyon yüküne çevrilir. Mesai dışı saat yükte " + p.mesai_disi_carpan + " kat, hafta sonu eskalasyonu ayrıca " + p.hafta_sonu_carpan + " kat sayılır."; },
+    kpiEsk: "Beklenen eskalasyon", kpiEskAlt: function (a, s) { return "ayda " + Math.round(a) + " arama / eskalasyon · " + Math.round(s) + " saat"; },
     kpiMesaiDisi: "Mesai dışı pay", kpiMesaiDisiAlt: function (s, t) { return Math.round(s) + " / " + Math.round(t) + " saat yük mesai dışında"; },
-    mesaiDisi: "Mesai dışı (saat)", nobetDoluluk: "7/24 nöbet doluluğu", kritikM: "Kritik / yüksek", kritiklik: "Kritiklik", sektor: "Sektör", fatura: "Fatura", carpan: "Çarpan", nobet: "7/24",
+    mesaiDisi: "Mesai dışı (saat/ay · hafta)", eskAdet: "Eskalasyon (adet/ay)", kritikM: "Kritik / yüksek", kritiklik: "Kritiklik", sektor: "Sektör", fatura: "Fatura", carpan: "Çarpan", esk: "Eskalasyon",
     mesaiDisiOran: "Mesai dışı %", yukK: "Yük (saat)", tumMusteriler: "Tüm müşteriler", ara: "Müşteri / TAM / sektör ara…", gosterilen: function (n, t) { return n + " / " + t + " müşteri"; },
+    kuralBaslik: "Eskalasyon kural seti (ekip toplamı)", kural: "Kural", kosul: "Koşul", sure: "Süre", mesaiDisiKayit: "Mesai dışı kayıt (adet/ay)", beklenen: "Beklenen eskalasyon (adet/ay)", saatAy: "Saat/ay",
+    kuralAd: { sikayet: "Mesai dışı şikayet", talep: "Mesai dışı talep", alarm: "Mesai dışı alarm", cagri: "Doğrudan arama / eskalasyon beklentisi" },
+    kuralKosul: function (k, p) {
+      var y = function (v) { return "%" + sayiMetni(v * 100, "tr", 2); };
+      if (k.kural === "sikayet" || k.kural === "talep") return "Her kaydın " + y(k.olasilik) + "'i TAM'a eskale olur";
+      if (k.kural === "alarm") return "Kritikliğe göre: kritik " + y(k.olasilik.kritik) + " · yüksek " + y(k.olasilik.yuksek) + " · orta " + y(k.olasilik.orta) + " · standart " + y(k.olasilik.standart) + " (tavanlı)";
+      var n = function (v) { return sayiMetni(v, "tr", 2); };
+      return "Kritikliğe göre müşteri başına ayda: kritik " + n(k.olasilik.kritik) + " · yüksek " + n(k.olasilik.yuksek) + " · orta " + n(k.olasilik.orta) + " · standart " + n(k.olasilik.standart) + " arama";
+    },
+    kuralNot: function (p) { return "Hafta sonu kayıtları ×" + p.hafta_sonu_carpan + " ağırlanır; sektör duyarlılığı eskalasyon saatini çarpar, kritiklik olasılığı belirler. Resmi tatil olan hafta içi günler mesai içi sayılır."; },
     kapsamBaslik: "Veri kapsamı",
     kapsamMetin: function (k) { return "Fatura verisi: " + k.fatura + "/" + k.musteri + " müşteri · Sektör girilmemiş: " + k.sektor_bos + " · Kritik CI işaretli: " + k.kritik_ci + " · Erken uyarı sinyali olan: " + k.erken_uyari + " · Kayıt saati olan: " + k.kayit_saati; },
     kapsamUyari: function (k) { return "Fatura hacmi yalnız " + k.fatura + " müşteri için yüklü; diğerlerinde fatura etkisi 0 sayılıyor. Kritik CI işareti de çok az müşteride var (" + k.kritik_ci + "); kritiklik ağırlıklı olarak segmentten ve erken uyarıdan geliyor."; },
     kritikSeviye: { kritik: "Kritik", yuksek: "Yüksek", orta: "Orta", standart: "Standart" }, sektorSinifi: { yuksek: "Yüksek duyarlılık", orta: "Orta", standart: "Standart" },
-    grNobet: "7/24 (SPOC) erişilebilirlik", grKritik: "İletişim kritikliği ve sektör", grFatura: "Fatura hacmi (aylık ek saat)",
-    nasilMetin: "Müşteri eforu (saat/ay) = iletişim yükü [kademe tabanı (final skordan) + şikayet ve talep (TAM payı kadar) + alarm (tavanlı) + 7/24 erişilebilirlik] × (sektör × iletişim kritikliği çarpanı) + yapısal yük [fatura hacmi basamağı + lokasyon/servis karmaşıklığı + aylık rapor süresi × rapor birimi]. Kayıtların mesai dışı oranı gerçek açılış saatlerinden gelir; mesai dışı saat yükte çarpanla ağırlanır. İletişim kritikliği: segment SA/PA +1, kritik işaretli CI +1, erken uyarı kritik +2 / yüksek +1, fatura ≥ 4 milyon TL +1; 3+ kritik, 2 yüksek, 1 orta. TAM kapasitesi = bu ayın çalışılabilir günü (izin ve tatil düşülür) × günlük saat × (1 − idari pay). Doluluk = yük ÷ kapasite; hedef %80 civarıdır, çünkü doluluk bunun üstüne çıktıkça bekleme hızla artar. Denge bandı: her TAM'ın doluluğu ekip ortalamasının ±%10'u içinde olmalı."
+    grEsk: "Mesai ve eskalasyon kural seti", grKritik: "İletişim kritikliği ve sektör", grFatura: "Fatura hacmi (aylık ek saat)",
+    nasilMetin: "Müşteri eforu (saat/ay) = mesai içi iletişim yükü [kademe tabanı (final skordan) + mesai içi şikayet/talep (TAM payı kadar) + mesai içi alarm (tavanlı)] × (sektör × iletişim kritikliği çarpanı) + yapısal yük [fatura hacmi basamağı + lokasyon/servis karmaşıklığı + aylık rapor süresi × rapor birimi] + mesai dışı eskalasyon (kural seti). Kayıtların mesai içi / dışı oranı gerçek açılış saatlerinden gelir. Mesai dışı eskalasyon: şikayet ve talepte olasılık × süre, alarmda kritikliğe göre çok düşük olasılık × süre (tavanlı), ayrıca kritikliğe göre müşteri başına aylık arama beklentisi × süre; hafta sonu ek çarpanla, sektör çarpanıyla. Mesai dışı saat yükte çarpanla ağırlanır. İletişim kritikliği: segment SA/PA +1, kritik işaretli CI +1, erken uyarı kritik +2 / yüksek +1, fatura ≥ 4 milyon TL +1; 3+ kritik, 2 yüksek, 1 orta. TAM kapasitesi = bu ayın çalışılabilir günü (izin ve tatil düşülür) × günlük saat × (1 − idari pay). Doluluk = yük ÷ kapasite; hedef %80 civarıdır, çünkü doluluk bunun üstüne çıktıkça bekleme hızla artar. Denge bandı: her TAM'ın doluluğu ekip ortalamasının ±%10'u içinde olmalı."
   });
   Object.assign(M.en, {
-    modelAciklama: "Each customer's monthly effort hours are compared with each TAM's available hours; utilization = load ÷ capacity. TAMs work 8 hours but are reachable 24/7 as SPOC: records are classed in/out of working hours by the time they were opened, and customer criticality and sector raise the communication load. Balancing moves as few customers as possible to bring every TAM within ± a band of the team average. Nothing is saved: scores, assignments and settings stay unchanged.",
-    spocBaslik: "24/7 (SPOC) availability",
-    spocMetin: function (p) { return "TAMs work " + p.gunluk_saat + " hours but are reachable 24/7. Each record counts as in/out of hours by the time it was opened (weekdays " + p.mesai_bas + ":00–" + p.mesai_bit + ":00 are working hours; the rest and weekends are not); out-of-hours time counts " + p.mesai_disi_carpan + "× in the load. Every customer also brings a fixed 24/7 availability load by criticality. A TAM's out-of-hours load is compared with a sustainable on-call capacity (" + p.nobet_kapasite_saat + " h per month)."; },
-    kpiNobet: "24/7 on-call utilization", kpiNobetAlt: function (s, k) { return Math.round(s) + " h out of hours · " + Math.round(k) + " h on-call capacity"; },
+    modelAciklama: "Each customer's monthly effort hours are compared with each TAM's available hours; utilization = load ÷ capacity. TAMs work 8 hours but, as SPOC, can be called and escalated to at any time outside hours (after 17:00, weekends). The out-of-hours load is calculated from the real opening times of records and an escalation rule set. Customer criticality and sector raise the communication load. Balancing moves as few customers as possible to bring every TAM within ± a band of the team average. Nothing is saved: scores, assignments and settings stay unchanged.",
+    spocBaslik: "24/7 SPOC: out-of-hours escalation rule set",
+    spocMetin: function (p) { return "TAMs work " + p.gunluk_saat + " hours (" + p.mesai_bas + ":00–" + p.mesai_bit + ":00) but, as SPOC, can be called and escalated to at any time. Each record counts as in-hours / evening / weekend by the time it was opened. In-hours records go into normal effort; out-of-hours records are turned into the TAM's expected call / escalation load by the rule set below. Out-of-hours time counts " + p.mesai_disi_carpan + "× in the load and weekend escalations a further " + p.hafta_sonu_carpan + "×."; },
+    kpiEsk: "Expected escalations", kpiEskAlt: function (a, s) { return Math.round(a) + " calls / escalations per month · " + Math.round(s) + " h"; },
     kpiMesaiDisi: "Out-of-hours share", kpiMesaiDisiAlt: function (s, t) { return Math.round(s) + " / " + Math.round(t) + " h of load is out of hours"; },
-    mesaiDisi: "Out of hours (h)", nobetDoluluk: "24/7 on-call utilization", kritikM: "Critical / high", kritiklik: "Criticality", sektor: "Sector", fatura: "Invoice", carpan: "Factor", nobet: "24/7",
+    mesaiDisi: "Out of hours (h/month · week)", eskAdet: "Escalations (per month)", kritikM: "Critical / high", kritiklik: "Criticality", sektor: "Sector", fatura: "Invoice", carpan: "Factor", esk: "Escalation",
     mesaiDisiOran: "Out-of-hours %", yukK: "Load (h)", tumMusteriler: "All customers", ara: "Search customer / TAM / sector…", gosterilen: function (n, t) { return n + " / " + t + " customers"; },
+    kuralBaslik: "Escalation rule set (team total)", kural: "Rule", kosul: "Condition", sure: "Duration", mesaiDisiKayit: "Out-of-hours records (per month)", beklenen: "Expected escalations (per month)", saatAy: "Hours/month",
+    kuralAd: { sikayet: "Out-of-hours complaint", talep: "Out-of-hours request", alarm: "Out-of-hours alarm", cagri: "Direct call / escalation expectation" },
+    kuralKosul: function (k, p) {
+      var y = function (v) { return sayiMetni(v * 100, "en", 2) + "%"; };
+      if (k.kural === "sikayet" || k.kural === "talep") return y(k.olasilik) + " of records escalate to the TAM";
+      if (k.kural === "alarm") return "By criticality: critical " + y(k.olasilik.kritik) + " · high " + y(k.olasilik.yuksek) + " · medium " + y(k.olasilik.orta) + " · standard " + y(k.olasilik.standart) + " (capped)";
+      var n = function (v) { return sayiMetni(v, "en", 2); };
+      return "By criticality, per customer per month: critical " + n(k.olasilik.kritik) + " · high " + n(k.olasilik.yuksek) + " · medium " + n(k.olasilik.orta) + " · standard " + n(k.olasilik.standart) + " calls";
+    },
+    kuralNot: function (p) { return "Weekend records are weighted ×" + p.hafta_sonu_carpan + "; sector sensitivity multiplies the escalation hours and criticality sets the probability. Weekday public holidays count as in-hours."; },
     kapsamBaslik: "Data coverage",
     kapsamMetin: function (k) { return "Invoice data: " + k.fatura + "/" + k.musteri + " customers · Sector missing: " + k.sektor_bos + " · Critical CI flagged: " + k.kritik_ci + " · With early-warning signal: " + k.erken_uyari + " · With record times: " + k.kayit_saati; },
     kapsamUyari: function (k) { return "Invoice volume is loaded for only " + k.fatura + " customers; the invoice effect counts as 0 for the others. Critical-CI flags are also rare (" + k.kritik_ci + "); criticality mostly comes from segment and early warning."; },
     kritikSeviye: { kritik: "Critical", yuksek: "High", orta: "Medium", standart: "Standard" }, sektorSinifi: { yuksek: "High sensitivity", orta: "Medium", standart: "Standard" },
-    grNobet: "24/7 (SPOC) availability", grKritik: "Communication criticality and sector", grFatura: "Invoice volume (extra hours per month)",
-    nasilMetin: "Customer effort (h/month) = communication load [tier base (from the final score) + complaints and requests (the share needing a TAM) + alarms (capped) + 24/7 availability] × (sector × communication-criticality factor) + structural load [invoice-volume step + location/service complexity + monthly report time × report units]. The out-of-hours share comes from the real opening times of records; out-of-hours time is weighted in the load. Communication criticality: segment SA/PA +1, critical-flagged CI +1, early warning critical +2 / high +1, invoice ≥ 4 million TL +1; 3+ critical, 2 high, 1 medium. TAM capacity = this month's workable days (leave and holidays removed) × hours per day × (1 − admin share). Utilization = load ÷ capacity; the target is about 80% because waiting grows quickly above it. Balance band: every TAM's utilization within ±10% of the team average."
+    grEsk: "Working hours and escalation rule set", grKritik: "Communication criticality and sector", grFatura: "Invoice volume (extra hours per month)",
+    nasilMetin: "Customer effort (h/month) = in-hours communication load [tier base (from the final score) + in-hours complaints/requests (the share needing a TAM) + in-hours alarms (capped)] × (sector × communication-criticality factor) + structural load [invoice-volume step + location/service complexity + monthly report time × report units] + out-of-hours escalation (rule set). The in-hours / out-of-hours split comes from the real opening times of records. Out-of-hours escalation: for complaints and requests probability × duration, for alarms a very low criticality-based probability × duration (capped), plus an expected number of calls per customer per month by criticality × duration; with a weekend factor and the sector factor. Out-of-hours time is weighted in the load. Communication criticality: segment SA/PA +1, critical-flagged CI +1, early warning critical +2 / high +1, invoice ≥ 4 million TL +1; 3+ critical, 2 high, 1 medium. TAM capacity = this month's workable days (leave and holidays removed) × hours per day × (1 − admin share). Utilization = load ÷ capacity; the target is about 80% because waiting grows quickly above it. Balance band: every TAM's utilization within ±10% of the team average."
   });
 
   var DURUM_RENK = { asiri: [C.kirmizi, C.kirmiziZ], yuksek: [C.amber, C.amberZ], dengeli: [C.yesil, C.yesilZ], dusuk: [C.mavi, C.maviZ] };
@@ -115,11 +135,17 @@
     { gr: "grKapasite", alan: [
       { k: "gunluk_saat", tr: "Günlük saat (mesai)", en: "Hours per day (working)", adim: 0.5 }, { k: "idari_pay", tr: "İdari pay (%)", en: "Admin share (%)", yuzde: true },
       { k: "hedef_doluluk", tr: "Hedef doluluk (%)", en: "Target utilization (%)", yuzde: true }, { k: "denge_bandi", tr: "Denge bandı ± (%)", en: "Balance band ± (%)", yuzde: true }] },
-    { gr: "grNobet", alan: [
+    { gr: "grEsk", alan: [
       { k: "mesai_bas", tr: "Mesai başlangıcı (saat)", en: "Working hours start (h)" }, { k: "mesai_bit", tr: "Mesai bitişi (saat)", en: "Working hours end (h)" },
-      { k: "mesai_disi_carpan", tr: "Mesai dışı saat çarpanı", en: "Out-of-hours multiplier", adim: 0.1 }, { k: "nobet_kapasite_saat", tr: "Nöbet kapasitesi (saat/ay)", en: "On-call capacity (h/month)", adim: 1 },
-      { k: "nobet_kritik_saat", tr: "7/24 yük · kritik (saat/ay)", en: "24/7 load · critical (h/month)", adim: 0.25 }, { k: "nobet_yuksek_saat", tr: "7/24 yük · yüksek", en: "24/7 load · high", adim: 0.25 },
-      { k: "nobet_orta_saat", tr: "7/24 yük · orta", en: "24/7 load · medium", adim: 0.25 }, { k: "nobet_standart_saat", tr: "7/24 yük · standart", en: "24/7 load · standard", adim: 0.05 }] },
+      { k: "mesai_disi_carpan", tr: "Mesai dışı saat çarpanı", en: "Out-of-hours multiplier", adim: 0.1 }, { k: "hafta_sonu_carpan", tr: "Hafta sonu ek çarpanı", en: "Weekend extra multiplier", adim: 0.05 },
+      { k: "esk_sikayet_olasilik", tr: "Şikayet eskalasyon olasılığı (%)", en: "Complaint escalation probability (%)", yuzde: true, adim: 1 }, { k: "esk_sikayet_dk", tr: "Şikayet eskalasyonu (dk)", en: "Complaint escalation (min)" },
+      { k: "esk_talep_olasilik", tr: "Talep eskalasyon olasılığı (%)", en: "Request escalation probability (%)", yuzde: true, adim: 1 }, { k: "esk_talep_dk", tr: "Talep eskalasyonu (dk)", en: "Request escalation (min)" },
+      { k: "esk_alarm_olasilik_kritik", tr: "Alarm olasılığı · kritik (%)", en: "Alarm probability · critical (%)", yuzde: true, adim: 0.05 }, { k: "esk_alarm_olasilik_yuksek", tr: "Alarm olasılığı · yüksek (%)", en: "Alarm probability · high (%)", yuzde: true, adim: 0.05 },
+      { k: "esk_alarm_olasilik_orta", tr: "Alarm olasılığı · orta (%)", en: "Alarm probability · medium (%)", yuzde: true, adim: 0.05 }, { k: "esk_alarm_olasilik_standart", tr: "Alarm olasılığı · standart (%)", en: "Alarm probability · standard (%)", yuzde: true, adim: 0.05 },
+      { k: "esk_alarm_dk", tr: "Alarm eskalasyonu (dk)", en: "Alarm escalation (min)" }, { k: "esk_alarm_tavan_saat", tr: "Alarm eskalasyon tavanı (saat/ay)", en: "Alarm escalation cap (h/month)", adim: 0.5 },
+      { k: "esk_cagri_kritik", tr: "Arama beklentisi · kritik (adet/ay)", en: "Call expectation · critical (per month)", adim: 0.1 }, { k: "esk_cagri_yuksek", tr: "Arama beklentisi · yüksek", en: "Call expectation · high", adim: 0.1 },
+      { k: "esk_cagri_orta", tr: "Arama beklentisi · orta", en: "Call expectation · medium", adim: 0.1 }, { k: "esk_cagri_standart", tr: "Arama beklentisi · standart", en: "Call expectation · standard", adim: 0.1 },
+      { k: "esk_cagri_dk", tr: "Arama / eskalasyon süresi (dk)", en: "Call / escalation duration (min)" }] },
     { gr: "grEfor", alan: [
       { k: "kademe_yuksek_saat", tr: "Yüksek kademe (saat/ay)", en: "High tier (h/month)", adim: 0.5 }, { k: "kademe_orta_saat", tr: "Orta kademe (saat/ay)", en: "Medium tier (h/month)", adim: 0.5 },
       { k: "kademe_standart_saat", tr: "Standart kademe (saat/ay)", en: "Standard tier (h/month)", adim: 0.5 }, { k: "esik_yuksek", tr: "Yüksek eşik (skor ≥)", en: "High threshold (score ≥)" },
@@ -251,7 +277,7 @@
       istek("GET", "/api/v1/skor/model" + sorgu()).then(function (v) {
         if (d.kapandi) return;
         d.veri = v; d.yukleniyor = false;
-        if (sifirla || !Object.keys(d.girdi).length) PARAMETRELER.forEach(function (g) { g.alan.forEach(function (a) { var x = v.parametreler[a.k]; d.girdi[a.k] = a.yuzde ? Math.round(x * 1000) / 10 : x; }); });
+        if (sifirla || !Object.keys(d.girdi).length) PARAMETRELER.forEach(function (g) { g.alan.forEach(function (a) { var x = v.parametreler[a.k]; d.girdi[a.k] = a.yuzde ? Math.round(x * 100000) / 1000 : x; }); });
         ciz();
       }).catch(function (e) { if (d.kapandi) return; d.hata = e.message || m.yuklenemedi; d.yukleniyor = false; ciz(); });
     }
@@ -325,7 +351,7 @@
         { baslik: m.taban, hucre: function (c) { return sayiMetni(c.taban, dil); }, sag: true },
         { baslik: m.insan, hucre: function (c) { return sayiMetni(c.insan, dil); }, sag: true },
         { baslik: m.alarm, hucre: function (c) { return sayiMetni(c.alarm, dil); }, sag: true },
-        { baslik: m.nobet, hucre: function (c) { return sayiMetni(c.nobet, dil); }, sag: true },
+        { baslik: m.esk, hucre: function (c) { var z = el("span", "", sayiMetni(c.eskalasyon, dil)); z.title = ["sikayet", "talep", "alarm", "cagri"].map(function (k) { return m.kuralAd[k] + ": " + sayiMetni(c.esk_kural_saat[k], dil, 2) + " h · " + sayiMetni(c.esk_kural_adet[k], dil, 2) + "/" + (dil === "en" ? "month" : "ay"); }).join("\n"); return z; }, sag: true },
         { baslik: m.carpan, hucre: function (c) { return "×" + sayiMetni(c.carpan, dil, 2); }, sag: true },
         { baslik: m.fatura, hucre: function (c) { return c.fatura_tl ? sayiMetni(c.fatura_tl / 1e6, dil, 1) + " M₺ · +" + sayiMetni(c.fatura, dil) : "—"; }, sag: true },
         { baslik: m.karma, hucre: function (c) { return sayiMetni(c.karmasiklik, dil); }, sag: true },
@@ -358,22 +384,35 @@
       k.appendChild(el("p", "margin:0;font-size:13px;line-height:1.55;color:" + C.ikincil, metin));
       return k;
     }
+    function kuralSeti(r) {
+      var p = r.parametreler, k = el("div", KART + ";overflow:hidden");
+      k.appendChild(tablo(m.kuralBaslik, [
+        { baslik: m.kural, hucre: function (x) { return m.kuralAd[x.kural]; }, stil: "font-weight:800;color:" + C.navy },
+        { baslik: m.kosul, hucre: function (x) { return m.kuralKosul(x, p); }, stil: "max-width:520px" },
+        { baslik: m.sure, hucre: function (x) { return sayiMetni(x.sure_dk, dil, 0) + " " + (dil === "en" ? "min" : "dk"); }, sag: true },
+        { baslik: m.mesaiDisiKayit, hucre: function (x) { return x.mesai_disi_kayit == null ? "—" : sayiMetni(x.mesai_disi_kayit, dil, 0); }, sag: true },
+        { baslik: m.beklenen, hucre: function (x) { return sayiMetni(x.adet, dil, 0); }, sag: true, stil: "font-weight:900" },
+        { baslik: m.saatAy, hucre: function (x) { return sayiMetni(x.saat, dil, 0); }, sag: true, stil: "font-weight:900" }
+      ], r.kural_seti));
+      k.appendChild(el("p", "margin:0;padding:8px 14px 12px;font-size:12px;font-weight:700;color:" + C.soluk, m.kuralNot(p)));
+      return k;
+    }
     function icerik(r) {
       var f = document.createDocumentFragment();
       var o = r.ozet, dol = o.ekip_doluluk, p = r.parametreler;
       f.appendChild(kutuSerit([
         kutu(m.kpiTam, sayiMetni(o.tam, dil, 0), ""), kutu(m.kpiMusteri, sayiMetni(o.musteri, dil, 0), m.kpiMusteriAlt(o.atanmamis)),
         kutu(m.kpiDoluluk, yuzde(dol, dil), m.kpiDolulukAlt(o.toplam_saat, o.toplam_kapasite), dol > 1 ? C.kirmizi : dol > p.hedef_doluluk ? C.amber : C.yesil),
-        kutu(m.kpiNobet, yuzde(o.nobet_doluluk, dil), m.kpiNobetAlt(o.mesai_disi_saat, r.tamlar.reduce(function (a, t) { return a + t.nobet_kapasite; }, 0)), o.nobet_doluluk > 1 ? C.kirmizi : o.nobet_doluluk > p.hedef_doluluk ? C.amber : C.yesil),
+        kutu(m.kpiEsk, sayiMetni(o.esk_adet, dil, 0), m.kpiEskAlt(o.esk_adet, o.mesai_disi_saat)),
         kutu(m.kpiMesaiDisi, yuzde(o.mesai_disi_pay, dil), m.kpiMesaiDisiAlt(o.mesai_disi_saat, o.gercek_saat)),
         kutu(m.kpiDenge, yuzde(r.denge.once.cv, dil) + " → " + yuzde(r.denge.sonra.cv, dil), m.cv + ": " + m.simdi + " → " + m.oneriSonrasi),
         kutu(m.kpiBant, r.denge.once.bant_ici + " → " + r.denge.sonra.bant_ici, "/ " + r.tamlar.length + " · ±" + Math.round(p.denge_bandi * 100) + "%")
       ]));
       f.appendChild(bilgiKarti(m.spocBaslik, m.spocMetin(p), false));
+      f.appendChild(kuralSeti(r));
       var kp = r.veri_kapsami;
       f.appendChild(bilgiKarti(m.kapsamBaslik, m.kapsamMetin(kp) + (kp.fatura < kp.musteri * 0.2 ? " — " + m.kapsamUyari(kp) : ""), kp.fatura < kp.musteri * 0.2));
       var olcek = Math.max(1.3, r.tamlar.reduce(function (a, t) { return Math.max(a, t.doluluk); }, 0) * 1.05);
-      var olcekN = Math.max(1.3, r.tamlar.reduce(function (a, t) { return Math.max(a, t.nobet_doluluk); }, 0) * 1.05);
       var sonraAd = {}; r.sonra.forEach(function (s) { sonraAd[s.ad] = s.doluluk; });
       var hedef = p.hedef_doluluk;
       f.appendChild(tablo(m.tamTablo + " — " + Math.round(hedef * 100) + "% " + m.hedefCizgi + " (yeşil), 100% (kırmızı)", [
@@ -384,8 +423,8 @@
         { baslik: m.doluluk + "  (" + m.simdi + " → " + m.oneriSonrasi + ")", hucre: function (t) { return dolulukCubugu(t.doluluk, t.durum, hedef, olcek, sonraAd[t.ad], dil); } },
         { baslik: m.ekibe, hucre: function (t) { return rozet(t.bant_ici ? C.yesil : C.amber, t.bant_ici ? C.yesilZ : C.amberZ, isaretli(t.ekibe_gore, dil)); } },
         { baslik: m.durum, hucre: function (t) { var c = DURUM_RENK[t.durum]; return rozet(c[0], c[1], m[t.durum]); } },
-        { baslik: m.mesaiDisi, hucre: function (t) { return sayiMetni(t.mesai_disi, dil, 0) + " · " + yuzde(t.mesai_disi_pay, dil); }, sag: true },
-        { baslik: m.nobetDoluluk, hucre: function (t) { return dolulukCubugu(t.nobet_doluluk, t.nobet_durum, hedef, olcekN, null, dil); } },
+        { baslik: m.mesaiDisi, hucre: function (t) { return sayiMetni(t.mesai_disi, dil, 0) + " · " + sayiMetni(t.mesai_disi_haftalik, dil, 1) + " / " + (dil === "en" ? "wk" : "hf"); }, sag: true },
+        { baslik: m.eskAdet, hucre: function (t) { return sayiMetni(t.esk_adet, dil, 0); }, sag: true },
         { baslik: m.kritikM, hucre: function (t) { return t.kritiklikler.kritik + " / " + t.kritiklikler.yuksek; }, sag: true },
         { baslik: m.kademe, hucre: function (t) { return t.kademeler.yuksek + "/" + t.kademeler.orta + "/" + t.kademeler.standart; }, sag: true },
         { baslik: m.mevcut, hucre: function (t) { return t.mevcut_agirlik == null ? "—" : sayiMetni(t.mevcut_agirlik, dil); }, sag: true }

@@ -7,13 +7,19 @@ Sektor taramasinin ozeti (CSM / TAM kapasite planlamasi):
   * kapasite = calisilabilir gun x gunluk saat x (1 - idari pay); doluluk = yuk / kapasite; hedef ~%80
   * denge: her TAM'in doluluk orani ekip ortalamasinin +-%10'unda; dagitim EN AZ TASIMAYLA (acgozlu tasi / takas)
 
-2. surum (2026-11-28 kullanici): TAM'lar teoride 8 saat calisir ama SPOC olarak 7/24 musteriye ulasilabilir ve destek verir. Bu yuzden
-  * her kayit (alarm / sikayet / talep) acildigi saate gore MESAI ICI / MESAI DISI sayilir (hafta ici mesai_bas-mesai_bit disi, hafta sonu);
-    musteri bazinda mesai disi oran gercek kayit saatlerinden gelir; mesai disi saat yuke `mesai_disi_carpan` kat sayilir
-  * her musteri icin kritikligine gore sabit 7/24 erisilebilirlik (nobet) saati eklenir; TAM'in mesai disi yuku ayrica surdurulebilir
-    nobet kapasitesiyle karsilastirilir (nobet doluluk)
-  * iletisim kritikligi (segment, kritik CI, erken uyari seviyesi, fatura) ve sektor duyarliligi iletisim yukunu carpar
+2. surum (2026-11-28 kullanici): TAM'lar 8 saat calisir ama SPOC'tur: mesai disinda (17:00 sonrasi, hafta sonu) her an aranabilir ve
+eskalasyon yapilabilir. NOBET SISTEMI YOKTUR; bu yuzden sabit nobet saati ya da nobet kapasitesi yoktur. Onun yerine ESKALASYON KURAL SETI:
+  * her kayit (alarm / sikayet / talep) acildigi saate gore mesai ici / aksam (hafta ici mesai disi) / hafta sonu sayilir; oranlar gercek
+    kayit saatlerinden (musteri bazinda; kaydi olmayan musteride ekip ortalamasi) gelir
+  * MESAI ICI kayitlar normal efor hesabina girer; MESAI DISI kayitlar kural setiyle TAM'in aranma / eskalasyon beklentisine cevrilir:
+      - mesai disi sikayet: olasilik x sure; mesai disi talep: olasilik x sure
+      - mesai disi alarm: kritikligine gore cok dusuk olasilik x sure (tavanli)
+      - dogrudan arama / eskalasyon beklentisi: kritikligine gore aylik adet x sure (kayit olmasa da musteri TAM'a ulasabilir)
+      - hafta sonu kayitlari `hafta_sonu_carpan` kat; sektor duyarliligi eskalasyon saatini carpar
+  * mesai disi saat yukte `mesai_disi_carpan` kat sayilir (dinlenmeyi bolen is daha agirdir)
+  * iletisim kritikligi (segment, kritik CI, erken uyari seviyesi, fatura) mesai icinde iletisim yukunu carpar, mesai disinda olasiliklari belirler
   * fatura hacmi (basamakli) ve aylik rapor suresi (rapor birimi sayisi x saat) yuke girer
+Resmi tatil / sirket izni olan hafta ici gunler siniflamada mesai ici sayilir (kayit saatleri gun-saat kovasinda tutulur).
 
 Varsayilan parametreler KALIBRE EDILMEMISTIR (planlama varsayimi): ekibin zaman olcumuyle ayarlanana kadar sonuc YON gosterir. Ekranda
 parametreler gorunur ve denenebilir; hicbir sey KAYDEDILMEZ - panelin skoru, atamalari ve ayarlari degismez, hesap her istekte canli veriden
@@ -50,26 +56,37 @@ from app.takvim.servis import calisilabilir_gun
 
 VARSAYILAN: dict[str, float] = {
     # --- kapasite
-    "gunluk_saat": 8.0,  # teorik calisma gunu (mesai)
+    "gunluk_saat": 8.0,  # calisma gunu (mesai)
     "idari_pay": 0.30,  # ic toplanti, rapor, idari is (sektor: %30-50; alt uc)
     "hedef_doluluk": 0.80,  # kuyruk kurami: ~%80 ustunde bekleme hizla artar
     "denge_bandi": 0.10,  # ekip ortalama doluluguna gore +-
-    # --- 7/24 (SPOC)
+    # --- mesai ve eskalasyon kural seti (SPOC: mesai disinda aranabilir / eskalasyon yapilabilir)
     "mesai_bas": 9.0,  # hafta ici mesai baslangic saati (Turkiye saati)
-    "mesai_bit": 18.0,  # mesai bitis saati; bunun disi ve hafta sonu = mesai disi
-    "mesai_disi_carpan": 1.5,  # mesai disi saat, yuk hesabinda kac saat sayilir (dinlenmeyi bolen is daha agir)
-    "nobet_kapasite_saat": 20.0,  # TAM basina aylik surdurulebilir mesai disi yuk (nobet kapasitesi)
-    "nobet_kritik_saat": 2.0,  # musteri basina aylik sabit 7/24 erisilebilirlik yuku, kritiklik duzeyine gore
-    "nobet_yuksek_saat": 1.0,
-    "nobet_orta_saat": 0.5,
-    "nobet_standart_saat": 0.2,
+    "mesai_bit": 17.0,  # mesai bitis saati (8 saat); bunun disi ve hafta sonu = mesai disi
+    "mesai_disi_carpan": 1.5,  # mesai disi saat, yuk hesabinda kac saat sayilir
+    "hafta_sonu_carpan": 1.25,  # hafta sonu eskalasyonu, aksam eskalasyonuna gore ek agirlik
+    "esk_sikayet_olasilik": 0.30,  # mesai disi acilan sikayetin TAM'a eskale olma olasiligi
+    "esk_sikayet_dk": 30.0,  # eskalasyon basina dakika
+    "esk_talep_olasilik": 0.10,
+    "esk_talep_dk": 20.0,
+    "esk_alarm_olasilik_kritik": 0.003,  # mesai disi acilan alarmin TAM'a eskale olma olasiligi, musteri kritikligine gore
+    "esk_alarm_olasilik_yuksek": 0.0015,
+    "esk_alarm_olasilik_orta": 0.0005,
+    "esk_alarm_olasilik_standart": 0.0,
+    "esk_alarm_dk": 45.0,
+    "esk_alarm_tavan_saat": 4.0,  # musteri basina aylik alarm eskalasyon saati tavani
+    "esk_cagri_kritik": 3.0,  # kayit olmasa da musterinin TAM'a ulasma / eskalasyon beklentisi (adet/ay), kritikligine gore
+    "esk_cagri_yuksek": 1.5,
+    "esk_cagri_orta": 0.6,
+    "esk_cagri_standart": 0.2,
+    "esk_cagri_dk": 30.0,
     # --- musteri onemi ve eforu
     "kademe_yuksek_saat": 5.0,  # aylik taban saat (musteri basina)
     "kademe_orta_saat": 3.0,
     "kademe_standart_saat": 1.5,
     "esik_yuksek": 85.0,  # final skor >= : yuksek temas
     "esik_orta": 70.0,  # final skor >= : orta temas, alti standart
-    "sikayet_dk": 45.0,  # kayit basina dakika
+    "sikayet_dk": 45.0,  # mesai ici kayit basina dakika
     "talep_dk": 30.0,
     "kayit_tam_payi": 0.07,  # sikayet / talebin TAM emegi gerektiren kismi (cogu kayit operasyonda kapanir)
     "insan_tavan_saat": 12.0,  # sikayet + talep kaynakli aylik saat tavani
@@ -83,7 +100,7 @@ VARSAYILAN: dict[str, float] = {
     "fatura_2m_saat": 1.0,
     "fatura_4m_saat": 1.5,
     "fatura_8m_saat": 2.0,
-    # --- iletisim kritikligi ve sektor (iletisim yukunu carpar)
+    # --- iletisim kritikligi ve sektor (mesai ici iletisim yukunu carpar; sektor eskalasyon saatini de carpar)
     "kritik_carpan": 1.30,
     "yuksek_carpan": 1.15,
     "orta_carpan": 1.0,
@@ -95,8 +112,11 @@ VARSAYILAN: dict[str, float] = {
 }
 SINIRLAR: dict[str, tuple[float, float]] = {
     "gunluk_saat": (4, 12), "idari_pay": (0, 0.8), "hedef_doluluk": (0.3, 1.0), "denge_bandi": (0.02, 0.5),
-    "mesai_bas": (0, 23), "mesai_bit": (1, 24), "mesai_disi_carpan": (1, 4), "nobet_kapasite_saat": (1, 200),
-    "nobet_kritik_saat": (0, 40), "nobet_yuksek_saat": (0, 40), "nobet_orta_saat": (0, 40), "nobet_standart_saat": (0, 40),
+    "mesai_bas": (0, 23), "mesai_bit": (1, 24), "mesai_disi_carpan": (1, 4), "hafta_sonu_carpan": (1, 4),
+    "esk_sikayet_olasilik": (0, 1), "esk_sikayet_dk": (0, 600), "esk_talep_olasilik": (0, 1), "esk_talep_dk": (0, 600),
+    "esk_alarm_olasilik_kritik": (0, 1), "esk_alarm_olasilik_yuksek": (0, 1), "esk_alarm_olasilik_orta": (0, 1), "esk_alarm_olasilik_standart": (0, 1),
+    "esk_alarm_dk": (0, 600), "esk_alarm_tavan_saat": (0, 80), "esk_cagri_kritik": (0, 100), "esk_cagri_yuksek": (0, 100),
+    "esk_cagri_orta": (0, 100), "esk_cagri_standart": (0, 100), "esk_cagri_dk": (0, 600),
     "kademe_yuksek_saat": (0, 80), "kademe_orta_saat": (0, 80), "kademe_standart_saat": (0, 80), "esik_yuksek": (0, 100), "esik_orta": (0, 100),
     "sikayet_dk": (0, 600), "talep_dk": (0, 600), "kayit_tam_payi": (0, 1), "insan_tavan_saat": (0, 80), "alarm_dk": (0, 600),
     "alarm_tavan_saat": (0, 80), "lokasyon_saat": (0, 5), "servis_saat": (0, 10), "karmasiklik_tavan": (0, 80), "rapor_saat": (0, 40),
@@ -105,6 +125,8 @@ SINIRLAR: dict[str, tuple[float, float]] = {
     "sektor_yuksek_carpan": (0.5, 3), "sektor_orta_carpan": (0.5, 3), "carpan_tavan": (1, 5), "en_cok_tasima": (0, 50),
 }  # fmt: skip
 KRITIKLIK = ("kritik", "yuksek", "orta", "standart")
+KAYIT_TURLERI = ("alarm", "sikayet", "talep")
+ESK_KURALLARI = ("sikayet", "talep", "alarm", "cagri")
 # Sektor (serbest metin, normalize) -> duyarlilik sinifi; ilk eslesen anahtar kelime kazanir. Bilinmeyen / bos sektor = standart.
 SEKTOR_SINIFLARI = (
     ("yuksek", ("finans", "banka", "sigorta", "saglik", "hastane", "enerji", "kamu", "belediye", "bakanlik")),
@@ -179,38 +201,63 @@ def kritiklik(m: dict[str, Any]) -> tuple[str, list[str]]:
     return ("kritik" if puan >= 3 else "yuksek" if puan == 2 else "orta" if puan == 1 else "standart"), nedenler
 
 
+def eskalasyon(m: dict[str, Any], p: dict[str, float], ay: float, kr: str, sektor_c: float) -> tuple[dict[str, float], dict[str, float]]:
+    """ESKALASYON KURAL SETI: mesai disi acilan kayitlardan ve musteri kritikliginden TAM'in aylik aranma / eskalasyon beklentisi.
+    Donus: ({kural: saat}, {kural: adet}); kurallar sikayet | talep | alarm | cagri.
+      sikayet / talep : mesai disi kayit / ay x olasilik x sure; alarm : mesai disi alarm / ay x kritiklige gore olasilik x sure (tavanli);
+      cagri           : kritiklige gore aylik arama / eskalasyon beklentisi x sure (kayit olmasa da musteri TAM'a ulasabilir).
+    Hafta sonu payi `hafta_sonu_carpan` ile agirlanir; sektor duyarliligi saati carpar (adet carpilmaz)."""
+    dis, hs = {}, {}
+    for t in KAYIT_TURLERI:
+        oran = min(1.0, max(0.0, m.get(f"mesai_disi_{t}") or 0.0))
+        dis[t] = (m.get(t) or 0) * oran / ay  # aylik mesai disi kayit adedi
+        hs[t] = 1 + (p["hafta_sonu_carpan"] - 1) * min(1.0, max(0.0, m.get(f"hafta_sonu_{t}") or 0.0))
+    adet = {
+        "sikayet": dis["sikayet"] * p["esk_sikayet_olasilik"],
+        "talep": dis["talep"] * p["esk_talep_olasilik"],
+        "alarm": dis["alarm"] * p[f"esk_alarm_olasilik_{kr}"],
+        "cagri": p[f"esk_cagri_{kr}"],
+    }
+    sure = {"sikayet": p["esk_sikayet_dk"], "talep": p["esk_talep_dk"], "alarm": p["esk_alarm_dk"], "cagri": p["esk_cagri_dk"]}
+    saat = {t: adet[t] * sure[t] / 60 * hs.get(t, 1.0) for t in ESK_KURALLARI}
+    saat["alarm"] = min(p["esk_alarm_tavan_saat"], saat["alarm"])
+    return {t: v * sektor_c for t, v in saat.items()}, adet
+
+
 def musteri_saati(m: dict[str, Any], p: dict[str, float], gecen_ay: float) -> dict[str, Any]:
     """Bir musterinin AYLIK efor saati ve bilesenleri.
-    m: skor, sikayet, talep, alarm, lokasyon, servis (adet), rapor_birimi (adet), fatura (TL), sektor_sinifi, kritiklik,
-    mesai_disi_insan / mesai_disi_alarm (0-1: kayitlarin mesai disi acilan orani). Sayaclar yil basindan beri (acik + kapanan);
-    aylik ortalamaya gecen ay sayisiyla bolunerek cevrilir.
-    Iletisim yuku (taban + sikayet/talep + alarm + 7/24 nobet) sektor x kritiklik carpaniyla artar; fatura, karmasiklik ve rapor yapisaldir.
+    m: skor, sikayet, talep, alarm (yil basindan beri adet), lokasyon, servis (adet), rapor_birimi (adet), fatura (TL), sektor_sinifi,
+    kritiklik, mesai_disi_<tur> (0-1: kayitlarin mesai disi acilan orani) ve hafta_sonu_<tur> (mesai disinin hafta sonuna dusen payi).
+    MESAI ICI kayitlar normal efora girer (iletisim yuku = taban + sikayet/talep + alarm; sektor x kritiklik carpaniyla artar); MESAI DISI
+    kayitlar eskalasyon kural setiyle (eskalasyon()) saate cevrilir. Fatura, karmasiklik ve rapor yapisaldir (carpanlanmaz).
     saat = mesai ici + mesai disi (gercek saat); yuk = mesai ici + mesai disi x mesai_disi_carpan (TAM doluluguna giren)."""
     k = kademe(m.get("skor"), p)
     kr = m.get("kritiklik") if m.get("kritiklik") in KRITIKLIK else "standart"
     sk = m.get("sektor_sinifi") or "standart"
     ay = max(gecen_ay, 1.0)
+    ici = {t: (m.get(t) or 0) * (1 - min(1.0, max(0.0, m.get(f"mesai_disi_{t}") or 0.0))) for t in KAYIT_TURLERI}  # mesai ici kayit adedi
     taban = p[f"kademe_{k}_saat"]
-    insan = min(p["insan_tavan_saat"], ((m.get("sikayet") or 0) * p["sikayet_dk"] + (m.get("talep") or 0) * p["talep_dk"]) * p["kayit_tam_payi"] / 60 / ay)
-    alarm = min(p["alarm_tavan_saat"], (m.get("alarm") or 0) / ay * p["alarm_dk"] / 60)
-    nobet = p[f"nobet_{kr}_saat"]
+    insan = min(p["insan_tavan_saat"], (ici["sikayet"] * p["sikayet_dk"] + ici["talep"] * p["talep_dk"]) * p["kayit_tam_payi"] / 60 / ay)
+    alarm = min(p["alarm_tavan_saat"], ici["alarm"] / ay * p["alarm_dk"] / 60)
     karmasiklik = min(p["karmasiklik_tavan"], (m.get("lokasyon") or 0) * p["lokasyon_saat"] + (m.get("servis") or 0) * p["servis_saat"])
     rapor = p["rapor_saat"] * (m.get("rapor_birimi") or 0)
     fatura = fatura_saati(m.get("fatura"), p)
-    carpan = min(p["carpan_tavan"], (p.get(f"sektor_{sk}_carpan", 1.0)) * p[f"{kr}_carpan"])
-    iletisim = taban + insan + alarm + nobet
-    mesai_disi = (insan * (m.get("mesai_disi_insan") or 0) + alarm * (m.get("mesai_disi_alarm") or 0) + nobet) * carpan
-    yapisal = fatura + karmasiklik + rapor
-    mesai_ici = iletisim * carpan - mesai_disi + yapisal
+    sektor_c = p.get(f"sektor_{sk}_carpan", 1.0)
+    carpan = min(p["carpan_tavan"], sektor_c * p[f"{kr}_carpan"])
+    esk_saat, esk_adet = eskalasyon(m, p, ay, kr, sektor_c)
+    iletisim = taban + insan + alarm
+    mesai_ici = iletisim * carpan + fatura + karmasiklik + rapor
+    mesai_disi = sum(esk_saat.values())
     saat = mesai_ici + mesai_disi
     parcalar = {
-        "taban": taban, "fatura": fatura, "insan": insan, "alarm": alarm, "karmasiklik": karmasiklik, "rapor": rapor, "nobet": nobet,
-        "carpan_etkisi": iletisim * (carpan - 1),
+        "taban": taban, "fatura": fatura, "insan": insan, "alarm": alarm, "karmasiklik": karmasiklik, "rapor": rapor,
+        "eskalasyon": mesai_disi, "carpan_etkisi": iletisim * (carpan - 1),
     }  # fmt: skip
     return {
         "kademe": k, "kritiklik": kr, "sektor_sinifi": sk, "carpan": round(carpan, 3), "saat": round(saat, 2),
         "mesai_ici": round(mesai_ici, 2), "mesai_disi": round(mesai_disi, 2), "yuk": round(mesai_ici + mesai_disi * p["mesai_disi_carpan"], 2),
-        "mesai_disi_oran": round(mesai_disi / saat, 3) if saat else 0.0,
+        "mesai_disi_oran": round(mesai_disi / saat, 3) if saat else 0.0, "esk_adet": round(sum(esk_adet.values()), 3),
+        "esk_kural_saat": {t: round(v, 3) for t, v in esk_saat.items()}, "esk_kural_adet": {t: round(v, 3) for t, v in esk_adet.items()},
         **{a: round(v, 2) for a, v in parcalar.items()},
     }  # fmt: skip
 
@@ -324,14 +371,20 @@ def durum(doluluk: float, p: dict[str, float]) -> str:
     return "dengeli" if doluluk >= p["hedef_doluluk"] - 0.2 - 1e-9 else "dusuk"
 
 
-def mesai_disi_mi(dow_utc: int, saat_utc: int, p: dict[str, float]) -> bool:
-    """UTC (haftanin gunu 0=Pazar, saat) -> Turkiye saatinde (UTC+3) mesai disi mi: hafta sonu ya da mesai_bas-mesai_bit disi."""
+def zaman_sinifi(dow_utc: int, saat_utc: int, p: dict[str, float]) -> str:
+    """UTC (haftanin gunu 0=Pazar, saat) -> Turkiye saatinde (UTC+3) 'mesai' | 'aksam' (hafta ici mesai disi) | 'hafta_sonu'."""
     saat = saat_utc + 3
     dow = dow_utc
     if saat >= 24:
         saat -= 24
         dow = (dow + 1) % 7
-    return dow in (0, 6) or not p["mesai_bas"] <= saat < p["mesai_bit"]
+    if dow in (0, 6):
+        return "hafta_sonu"
+    return "mesai" if p["mesai_bas"] <= saat < p["mesai_bit"] else "aksam"
+
+
+def mesai_disi_mi(dow_utc: int, saat_utc: int, p: dict[str, float]) -> bool:
+    return zaman_sinifi(dow_utc, saat_utc, p) != "mesai"
 
 
 # --- canli veri ------------------------------------------------------------------------------------------------------------------
@@ -352,8 +405,8 @@ def _cati_haritasi(db: Session) -> dict[int, int]:
 
 
 def kayit_saat_kovalari(db: Session, yil: int) -> dict[int, dict[str, dict[tuple[int, int], int]]]:
-    """{cati: {'alarm' | 'insan': {(haftanin gunu, saat) UTC: adet}}} - bu yil acilan alarm ve (sikayet + talep) kayitlari. SQL tarafinda
-    (musteri, tur, gun, saat) gruplanir (en cok 168 kova); mesai tanimi parametre oldugu icin siniflama istek aninda yapilir."""
+    """{cati: {'alarm' | 'sikayet' | 'talep': {(haftanin gunu, saat) UTC: adet}}} - bu yil acilan kayitlar. SQL tarafinda (musteri, tur, gun,
+    saat) gruplanir (en cok 168 kova); mesai tanimi parametre oldugu icin siniflama istek aninda yapilir."""
     global _kova_onbellek
     iz = (str(db.get_bind().url), db.scalar(select(func.max(OnedeskRecord.id))), db.scalar(select(func.count(OnedeskRecord.id))), yil)
     with _KOVA_KILIDI:
@@ -363,35 +416,49 @@ def kayit_saat_kovalari(db: Session, yil: int) -> dict[int, dict[str, dict[tuple
     dow, saat = extract("dow", OnedeskRecord.opened_at), extract("hour", OnedeskRecord.opened_at)
     sorgu = (
         select(OnedeskRecord.customer_id, OnedeskRecord.kind, dow, saat, func.count())
-        .where(OnedeskRecord.customer_id.is_not(None), OnedeskRecord.kind.in_(("alarm", "sikayet", "talep")), OnedeskRecord.opened_at >= bas)
+        .where(OnedeskRecord.customer_id.is_not(None), OnedeskRecord.kind.in_(KAYIT_TURLERI), OnedeskRecord.opened_at >= bas)
         .group_by(OnedeskRecord.customer_id, OnedeskRecord.kind, dow, saat)
     )
     cati = _cati_haritasi(db)
-    sonuc: dict[int, dict[str, dict[tuple[int, int], int]]] = defaultdict(lambda: {"alarm": defaultdict(int), "insan": defaultdict(int)})
+    sonuc: dict[int, dict[str, dict[tuple[int, int], int]]] = defaultdict(lambda: {t: defaultdict(int) for t in KAYIT_TURLERI})
     for cid, tur, d, h, n in db.execute(sorgu):
         if cid in cati:
-            sonuc[cati[cid]]["alarm" if tur == "alarm" else "insan"][(int(d), int(h))] += int(n)
+            sonuc[cati[cid]][tur][(int(d), int(h))] += int(n)
     with _KOVA_KILIDI:
         _kova_onbellek = (iz, time.monotonic(), dict(sonuc))
     return dict(sonuc)
 
 
-def mesai_disi_oranlari(kovalar: dict[int, dict[str, dict[tuple[int, int], int]]], p: dict[str, float]) -> dict[int, dict[str, float]]:
-    """{cati: {'alarm': oran, 'insan': oran}} - kaydi olmayan tur icin anahtar yok."""
-    sonuc: dict[int, dict[str, float]] = {}
+def kayit_paylari(
+    kovalar: dict[int, dict[str, dict[tuple[int, int], int]]], p: dict[str, float]
+) -> tuple[dict[int, dict[str, tuple[float, float]]], dict[str, tuple[float, float]]]:
+    """Kayit saatlerinden pay: ({cati: {tur: (mesai disi orani, mesai disinin hafta sonu payi)}}, {tur: ayni, tum ekip}). Kaydi olmayan
+    cati / tur icin anahtar yok; ekip ortalamasi o musteriler icin yedek olarak kullanilir."""
+    musteri: dict[int, dict[str, tuple[float, float]]] = {}
+    ekip: dict[str, list[float]] = {t: [0, 0, 0] for t in KAYIT_TURLERI}  # toplam, mesai disi, hafta sonu
     for cati, turler in kovalar.items():
-        oranlar = {}
+        satir = {}
         for tur, kova in turler.items():
             toplam = sum(kova.values())
-            if toplam:
-                oranlar[tur] = sum(n for (d, h), n in kova.items() if mesai_disi_mi(d, h, p)) / toplam
-        sonuc[cati] = oranlar
-    return sonuc
+            if not toplam:
+                continue
+            disi = hafta_sonu = 0
+            for (d, h), n in kova.items():
+                s = zaman_sinifi(d, h, p)
+                if s != "mesai":
+                    disi += n
+                    hafta_sonu += n if s == "hafta_sonu" else 0
+            satir[tur] = (disi / toplam, hafta_sonu / disi if disi else 0.0)
+            ekip[tur][0] += toplam
+            ekip[tur][1] += disi
+            ekip[tur][2] += hafta_sonu
+        musteri[cati] = satir
+    return musteri, {t: (v[1] / v[0], v[2] / v[1] if v[1] else 0.0) for t, v in ekip.items() if v[0]}
 
 
 def _musteri_girdileri(db: Session, p: dict[str, float], yil: int) -> list[dict[str, Any]]:
     """Cati musteriler: skor, sahip, sektor, (cati + istirakler) toplam sayaclari, fatura, kritik CI, erken uyari seviyesi, rapor birimi sayisi
-    ve mesai disi kayit oranlari. Sayaclar gunluk isci ozetinden (util_source_summary); diger kaynaklar yalniz okunur."""
+    ve mesai disi kayit paylari. Sayaclar gunluk isci ozetinden (util_source_summary); diger kaynaklar yalniz okunur."""
     ozet = gunluk.ozetler(db)
     istirakler: dict[int, list[Customer]] = defaultdict(list)
     for c in db.scalars(select(Customer).where(Customer.parent_id.is_not(None))):
@@ -403,7 +470,7 @@ def _musteri_girdileri(db: Session, p: dict[str, float], yil: int) -> list[dict[
             fatura[cati[cid]] += float(ozet_json.get("fatura_bedeli") or 0)
     kritik_ci = {cati[cid] for (cid,) in db.execute(select(CustomerCiFlag.customer_id).where(CustomerCiFlag.critical.is_(True))) if cid in cati}
     uyari = erken_uyari.tumu(db)
-    oranlar = mesai_disi_oranlari(kayit_saat_kovalari(db, yil), p)
+    paylar, ekip_payi = kayit_paylari(kayit_saat_kovalari(db, yil), p)
     satirlar = []
     for c in servis.cati_musteriler(db):
         iler = istirakler.get(c.id, [])
@@ -414,8 +481,11 @@ def _musteri_girdileri(db: Session, p: dict[str, float], yil: int) -> list[dict[
             "talep": gunluk.grup_toplami(ozet, c, iler, "talep") or 0, "lokasyon": gunluk.grup_toplami(ozet, c, iler, "lokasyon") or 0,
             "servis": len(servisler), "rapor_birimi": sum(1 for x in [c, *iler] if rapor_bekleniyor_mu(x)), "istirak": len(iler),
             "fatura": fatura.get(c.id) or None, "kritik_ci": c.id in kritik_ci, "uyari": (uyari.get(c.id) or {}).get("seviye"),
-            "mesai_disi_alarm": oranlar.get(c.id, {}).get("alarm"), "mesai_disi_insan": oranlar.get(c.id, {}).get("insan"),
+            "kayit_saati": bool(paylar.get(c.id)),
         }  # fmt: skip
+        for t in KAYIT_TURLERI:
+            oran, hs = paylar.get(c.id, {}).get(t) or ekip_payi.get(t, (0.0, 0.0))  # kaydi olmayan tur: ekip ortalamasi
+            m[f"mesai_disi_{t}"], m[f"hafta_sonu_{t}"] = oran, hs
         m["sektor_sinifi"] = sektor_sinifi(m["sektor"])
         m["kritiklik"], m["kritiklik_nedenleri"] = kritiklik(m)
         satirlar.append(m)
@@ -445,6 +515,25 @@ def bugun_tr() -> date:
     return datetime.now(TR).date()
 
 
+def kural_seti(musteriler: list[dict[str, Any]], p: dict[str, float], ay: float) -> list[dict[str, Any]]:
+    """Eskalasyon kural setinin ekip toplami: her kural icin parametreler, mesai disi kayit (aylik) ve beklenen eskalasyon adedi / saati."""
+    olasilik = {
+        "sikayet": p["esk_sikayet_olasilik"], "talep": p["esk_talep_olasilik"],
+        "alarm": {k: p[f"esk_alarm_olasilik_{k}"] for k in KRITIKLIK}, "cagri": {k: p[f"esk_cagri_{k}"] for k in KRITIKLIK},
+    }  # fmt: skip
+    sure = {"sikayet": p["esk_sikayet_dk"], "talep": p["esk_talep_dk"], "alarm": p["esk_alarm_dk"], "cagri": p["esk_cagri_dk"]}
+    sonuc = []
+    for kural in ESK_KURALLARI:
+        kayit = sum((m.get(kural) or 0) * (m.get(f"mesai_disi_{kural}") or 0) / ay for m in musteriler) if kural in KAYIT_TURLERI else None
+        sonuc.append({
+            "kural": kural, "olasilik": olasilik[kural], "sure_dk": sure[kural],
+            "mesai_disi_kayit": round(kayit, 1) if kayit is not None else None,
+            "adet": round(sum(m["efor"]["esk_kural_adet"][kural] for m in musteriler), 1),
+            "saat": round(sum(m["efor"]["esk_kural_saat"][kural] for m in musteriler), 1),
+        })  # fmt: skip
+    return sonuc
+
+
 def hesapla(db: Session, ham_parametreler: dict[str, Any] | None = None, bugun: date | None = None) -> dict[str, Any]:
     """Kapasite modelinin tum sonucu (hicbir sey yazilmaz). bugun: testler icin."""
     p = parametreleri_coz(ham_parametreler)
@@ -456,24 +545,25 @@ def hesapla(db: Session, ham_parametreler: dict[str, Any] | None = None, bugun: 
     tam_idler = {u.id for u in tamlar}
 
     kapasite: dict[int, float] = {}
-    nobet_kapasite: dict[int, float] = {}
     gun_bilgisi: dict[int, dict[str, float]] = {}
     for u in tamlar:
         g = calisilabilir_gun(u.username, ay_bas, ay_son)
         gun_bilgisi[u.id] = g
         kapasite[u.id] = round(g["calisilabilir"] * p["gunluk_saat"] * (1 - p["idari_pay"]), 2)
-        nobet_kapasite[u.id] = round(p["nobet_kapasite_saat"] * g["calisilabilir"] / g["is_gunu"], 2) if g["is_gunu"] else 0.0
 
     yuk: dict[int, float] = dict.fromkeys(tam_idler, 0.0)
     saat: dict[int, float] = dict.fromkeys(tam_idler, 0.0)
     mesai_disi: dict[int, float] = dict.fromkeys(tam_idler, 0.0)
+    esk_adet: dict[int, float] = dict.fromkeys(tam_idler, 0.0)
     atanan: dict[int, list[dict[str, Any]]] = defaultdict(list)
     atanmamis = []
     for m in musteriler:
         if m["sahip"] in tam_idler:
-            yuk[m["sahip"]] += m["efor"]["yuk"]
-            saat[m["sahip"]] += m["efor"]["saat"]
-            mesai_disi[m["sahip"]] += m["efor"]["mesai_disi"]
+            e = m["efor"]
+            yuk[m["sahip"]] += e["yuk"]
+            saat[m["sahip"]] += e["saat"]
+            mesai_disi[m["sahip"]] += e["mesai_disi"]
+            esk_adet[m["sahip"]] += e["esk_adet"]
             atanan[m["sahip"]].append(m)
         else:
             atanmamis.append(m)
@@ -484,16 +574,14 @@ def hesapla(db: Session, ham_parametreler: dict[str, Any] | None = None, bugun: 
     for u in tamlar:
         ms = atanan.get(u.id, [])
         doluluk = yuk[u.id] / kapasite[u.id] if kapasite[u.id] else 0.0
-        nobet_doluluk = mesai_disi[u.id] / nobet_kapasite[u.id] if nobet_kapasite[u.id] else 0.0
         skorlar = [m["skor"] for m in ms if m["skor"]]
         satirlar.append({
             "id": u.id, "ad": u.display_name or u.username, "musteri": len(ms), "saat": round(saat[u.id], 1), "yuk": round(yuk[u.id], 1),
-            "mesai_disi": round(mesai_disi[u.id], 1), "mesai_disi_pay": round(mesai_disi[u.id] / saat[u.id], 3) if saat[u.id] else 0.0,
+            "mesai_disi": round(mesai_disi[u.id], 1), "mesai_disi_haftalik": round(mesai_disi[u.id] * 7 / monthrange(bugun.year, bugun.month)[1], 1),
+            "esk_adet": round(esk_adet[u.id], 1), "mesai_disi_pay": round(mesai_disi[u.id] / saat[u.id], 3) if saat[u.id] else 0.0,
             "is_gunu": gun_bilgisi[u.id]["is_gunu"], "calisilabilir_gun": gun_bilgisi[u.id]["calisilabilir"],
             "kapasite": kapasite[u.id], "doluluk": round(doluluk, 3), "ekibe_gore": round(doluluk / ekip_doluluk - 1, 3) if ekip_doluluk else 0.0,
-            "durum": durum(doluluk, p), "nobet_kapasite": nobet_kapasite[u.id], "nobet_doluluk": round(nobet_doluluk, 3),
-            "nobet_durum": durum(nobet_doluluk, p),
-            "bant_ici": bool(ekip_doluluk and abs(doluluk / ekip_doluluk - 1) <= p["denge_bandi"] + 1e-9),
+            "durum": durum(doluluk, p), "bant_ici": bool(ekip_doluluk and abs(doluluk / ekip_doluluk - 1) <= p["denge_bandi"] + 1e-9),
             "kademeler": {k: sum(1 for m in ms if m["efor"]["kademe"] == k) for k in ("yuksek", "orta", "standart")},
             "kritiklikler": {k: sum(1 for m in ms if m["efor"]["kritiklik"] == k) for k in KRITIKLIK},
             "mevcut_toplam_puan": round(sum(skorlar), 1), "mevcut_agirlik": round(sum(skorlar) / len(ms), 1) if ms else None,
@@ -535,7 +623,7 @@ def hesapla(db: Session, ham_parametreler: dict[str, Any] | None = None, bugun: 
             "toplam_saat": round(ekip_yuk, 1), "toplam_kapasite": round(ekip_kap, 1), "ekip_doluluk": round(ekip_doluluk, 3),
             "gercek_saat": round(toplam_saat, 1), "mesai_disi_saat": round(sum(mesai_disi.values()), 1),
             "mesai_disi_pay": round(sum(mesai_disi.values()) / toplam_saat, 3) if toplam_saat else 0.0,
-            "nobet_doluluk": round(sum(mesai_disi.values()) / sum(nobet_kapasite.values()), 3) if sum(nobet_kapasite.values()) else 0.0,
+            "esk_adet": round(sum(esk_adet.values()), 1),
             "durumlar": {d: sum(1 for s in satirlar if s["durum"] == d) for d in ("asiri", "yuksek", "dengeli", "dusuk")},
         },
         "tamlar": satirlar,
@@ -547,6 +635,7 @@ def hesapla(db: Session, ham_parametreler: dict[str, Any] | None = None, bugun: 
         },
         "oneriler": oneriler,
         "sonra": [{"ad": tam_ad[t], "doluluk": round(v, 3)} for t, v in sorted(sonra_satir.items(), key=lambda kv: -kv[1])],
+        "kural_seti": kural_seti(musteriler, p, _gecen_ay(bugun)),
         "musteriler": liste,
         "en_yuksek_efor": liste[:10],
         "kademe_ozeti": {k: sum(1 for m in musteriler if m["efor"]["kademe"] == k) for k in ("yuksek", "orta", "standart")},
@@ -555,6 +644,6 @@ def hesapla(db: Session, ham_parametreler: dict[str, Any] | None = None, bugun: 
         "veri_kapsami": {
             "musteri": len(musteriler), "fatura": sum(1 for m in musteriler if m["fatura"]), "sektor_bos": sum(1 for m in musteriler if not m["sektor"]),
             "kritik_ci": sum(1 for m in musteriler if m["kritik_ci"]), "erken_uyari": sum(1 for m in musteriler if m["uyari"]),
-            "kayit_saati": sum(1 for m in musteriler if m["mesai_disi_alarm"] is not None or m["mesai_disi_insan"] is not None),
+            "kayit_saati": sum(1 for m in musteriler if m["kayit_saati"]),
         },
     }

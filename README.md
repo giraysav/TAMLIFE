@@ -183,6 +183,8 @@ görseller) `public/` altındadır; derleme onları `dist/`'e aynen kopyalar.
 Utilizasyon > **Excel Modeli** ve **Kapasite Modeli** sekmeleri (2026-11-28, DEMO): `util-model.js` ekranları çizer; uçlar `GET /api/v1/skor/model` (canlı veriyle
 TAM doluluğu ve en az taşımalı dengeleme önerisi; `app/skor/kapasite.py`) ve `PUT /api/v1/skor/model/excel` (atama Excel'i bellekte okunur, panelle karşılaştırılır;
 `app/skor/excel_atama.py`). İkisi de **hiçbir şey kaydetmez**; varsayılan saatler ölçülmemiş planlama varsayımlarıdır, ekranda denenir.
+Kapasite modelinde TAM'lar 8 saat çalışır ama SPOC'tur (mesai dışında aranabilir / eskalasyon yapılabilir; **nöbet sistemi yoktur**): kayıtlar açılış saatine göre mesai içi / akşam / hafta sonu
+sayılır, mesai dışı yük bir **eskalasyon kural setiyle** (şikayet, talep, alarm, doğrudan arama beklentisi) hesaplanır.
 
 Taşıma bitene kadar derlenmiş pakete yama kuralları geçerli:
 - Önce dosyanın yedeği (`var\yedek\kod_once_<konu>_<zaman>\`), sonra yama betiği (her değişim tam bir kez eşleşmeli), sonra `node --check <dosya>`.
