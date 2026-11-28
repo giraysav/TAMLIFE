@@ -28,9 +28,9 @@
 
   var METIN = {
     tr: {
-      trafik: "Trafik", giris: "Inbound", cikis: "Outbound", son: "Son", maks: "Maks",
+      trafik: "Trafik", giris: "Inbound", cikis: "Outbound", maks: "Maks",
       cozunurluk: function (a) { return "Trafik: " + (a >= 86400 ? "günlük" : a >= 3600 ? (a / 3600) + " saatlik" : (a / 60) + " dakikalık") + " ortalama (LookOutEyes ile aynı çözünürlük)"; }, gecikme: "Delay", jitter: "Jitter", kayip: "Packet Loss", erisim: "Availability",
-      ort: "ort.", enYuksek: "En yüksek", p95: "%95", veriler: "Grafikte gösterilecek veriler",
+      ort: "ort.", p95: "%95", veriler: "Grafikte gösterilecek veriler",
       bolum: "Devre grafikleri", ara: "IMT, açıklama, port ya da CI adı yazın (en az 3 karakter)", ekle: "Ekle", ekli: "Ekli",
       uygula: "Uygula", uygulaNot: "Tarihleri seçip Uygula'ya basın",
       grafikAdi: "Grafik adı", grafikAdiIpucu: "Grafiğe bir ad verin (örn. Merkez internet hattı) — boş bırakılırsa CI adı kullanılır",
@@ -47,9 +47,9 @@
       ay: ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]
     },
     en: {
-      trafik: "Traffic", giris: "Inbound", cikis: "Outbound", son: "Last", maks: "Max",
+      trafik: "Traffic", giris: "Inbound", cikis: "Outbound", maks: "Max",
       cozunurluk: function (a) { return "Traffic: " + (a >= 86400 ? "daily" : a >= 3600 ? (a / 3600) + "-hour" : (a / 60) + "-minute") + " average (same resolution as LookOutEyes)"; }, gecikme: "Delay", jitter: "Jitter", kayip: "Packet Loss", erisim: "Availability",
-      ort: "avg", enYuksek: "Peak", p95: "95th", veriler: "Data shown on the chart",
+      ort: "avg", p95: "95th", veriler: "Data shown on the chart",
       bolum: "Circuit charts", ara: "Type an IMT, description, port or CI name (min. 3 characters)", ekle: "Add", ekli: "Added",
       uygula: "Apply", uygulaNot: "Pick the dates and press Apply",
       grafikAdi: "Chart name", grafikAdiIpucu: "Name the chart (e.g. HQ internet line) — the CI name is used if left empty",
@@ -225,9 +225,10 @@
       seriler.push({ name: m.cikis, type: "line", xAxisIndex: p, yAxisIndex: p, showSymbol: false, connectNulls: false, sampling: "lttb",
         data: tn.map(function (n) { return [n[0], n[2] == null ? null : n[2] / bol]; }), lineStyle: { width: 1.4, color: C.cikis }, itemStyle: { color: C.cikis } });
       lejant.push(m.giris, m.cikis);
-      // tepe ve son kendi birimiyle: "Maks 50,9 Mbps" / "Son 593 Kbps" (ortak birimle yazinca ortalamayla karisiyordu: ort. 3,70 Kbps, maks 0,05)
-      if (sg) kutular.push([m.giris + " " + m.ort, bps(sg.ort, dil), [m.maks, bps(sg.en_yuksek, dil)], m.son + " " + bps(sg.son, dil)]);
-      if (sc) kutular.push([m.cikis + " " + m.ort, bps(sc.ort, dil), [m.maks, bps(sc.en_yuksek, dil)], m.son + " " + bps(sc.son, dil)]);
+      // ortalama ve tepe kendi birimiyle: "3,70 Kbps" / "50,9 Mbps / Maks" (ortak birimle yazinca ortalamayla karisiyordu: ort. 3,70 Kbps, maks 0,05)
+      // 2026-11-28 kullanici: yalniz ortalama ve peak; "Son" degeri gosterilmez
+      if (sg) kutular.push([m.giris + " " + m.ort, bps(sg.ort, dil), [m.maks, bps(sg.en_yuksek, dil)]]);
+      if (sc) kutular.push([m.cikis + " " + m.ort, bps(sc.ort, dil), [m.maks, bps(sc.en_yuksek, dil)]]);
       trafikNotu = m.cozunurluk(tr.adim);
     }
 
@@ -247,7 +248,7 @@
           var st = istatistik(deger(t[4], 1000));
           seriler.push(alanSerisi(t[2], t[3], t[1], q));
           lejant.push(t[2]);
-          if (st) kutular.push([m[t[2] === m.gecikme ? "gecikme" : "jitter"] + " " + m.ort, ms(st.ort, dil), [m.enYuksek, ms(st.enYuksek, dil)]]);
+          if (st) kutular.push([m[t[2] === m.gecikme ? "gecikme" : "jitter"] + " " + m.ort, ms(st.ort, dil), [m.maks, ms(st.enYuksek, dil)]]);
         });
         seriler.filter(function (s) { return s.xAxisIndex === q; })[0].markArea = { silent: true, data: golge.map(function (a) { return [{ xAxis: a[0].xAxis, itemStyle: { color: C.haftaSonu } }, a[1]]; }) };
       }
@@ -261,7 +262,7 @@
         seriler.push(Object.assign(alanSerisi(m.kayip, C.kayip, ks, z), {
           markArea: { silent: true, data: golge.map(function (a) { return [{ xAxis: a[0].xAxis, itemStyle: { color: C.haftaSonu } }, a[1]]; }) } }));
         lejant.push(m.kayip);
-        if (stk) kutular.push([m.kayip + " " + m.ort, yuzde(stk.ort / 100, dil, 3), [m.enYuksek, yuzde(stk.enYuksek / 100, dil, 2)]]);
+        if (stk) kutular.push([m.kayip + " " + m.ort, yuzde(stk.ort / 100, dil, 3), [m.maks, yuzde(stk.enYuksek / 100, dil, 2)]]);
       }
     }
     if (!paneller.length) return null;
@@ -278,7 +279,17 @@
     // Yerlesim
     kutular = kutular.slice(0, 6); // en fazla 6 ozet kutucugu, esit genislik
     var SOL = 58, SAG = 24, UST_BASLIK = 78, KUTU_Y = UST_BASLIK + 6, PANEL_BASLIK = 22, ARA = 14;
-    var KUTU_H = kutular.some(function (k) { return k[2] && k[3]; }) ? 88 : 72; // trafik kutusu 4 satir: baslik, ortalama, maks, son
+    // Ozet kutucugu: baslik, ortalama, tepe ("374 Mbps / Maks"). Ortalama ve tepe AYNI puntoda (20 px); en kalabalik tepe satiri sigmazsa
+    // tum kutular birlikte kuculur (20 -> 18 -> 16 -> 14 -> 13 -> 12), boylece her kutuda iki satir ayni boyutta kalir.
+    var KUTU_PUNTO = [20, 18, 16, 14, 13, 12];
+    var kGen = GENISLIK - 24, adet = Math.max(kutular.length, 1), bosluk = 8, w = (kGen - bosluk * (adet - 1)) / adet;
+    var P = KUTU_PUNTO[KUTU_PUNTO.length - 1];
+    for (var pj = 0; pj < KUTU_PUNTO.length; pj++) {
+      P = KUTU_PUNTO[pj];
+      if (kutular.every(function (k) { return !k[2] || genislik("800 " + P + "px " + YAZI, k[2][1]) + genislik("700 " + P + "px " + YAZI, " / " + k[2][0]) <= w - 18; })) break;
+    }
+    var SATIR = Math.round(P * 1.18), ORT_Y = 25, TEPE_Y = ORT_Y + SATIR + 3;
+    var KUTU_H = kutular.some(function (k) { return k[2]; }) ? TEPE_Y + SATIR + 11 : 72;
     var y = KUTU_Y + KUTU_H + 20, grids = [], graphic = [];
     paneller.forEach(function (p, i) {
       graphic.push({ type: "text", left: SOL - 46, top: y, style: { text: p.ad, fill: C.metin, font: "800 13px " + YAZI } });
@@ -297,28 +308,19 @@
       fill: C.ikincil, font: "600 11.5px " + YAZI } });
 
     // Ozet kutucuklari
-    // Tepe satiri ("Maks 50,9 Mbps"): sayi 14 px/800, etiket 12 px/700. Sigmazsa once etiket (12 -> 11 -> 10), sonra sayi (14 -> 12 -> 11)
-    // kuculur; ECharts'in "..." kirpmasi son care (6 kutuda 5 haneli ms, ornegin "En yuksek 12.345 ms", 14/12 px'te sigmaz).
-    var TEPE_PUNTO = [[14, 12], [14, 11], [14, 10], [12, 10], [11, 10]]; // [sayi, etiket]
-    var kGen = GENISLIK - 24, adet = Math.max(kutular.length, 1), bosluk = 8, w = (kGen - bosluk * (adet - 1)) / adet;
     kutular.forEach(function (k, i) {
       var x = 12 + i * (w + bosluk);
       graphic.push({ type: "rect", left: x, top: KUTU_Y, shape: { width: w, height: KUTU_H, r: 6 }, style: { fill: C.kutu } });
       graphic.push({ type: "text", left: x + 10, top: KUTU_Y + 9, style: { text: k[0], fill: C.metin, font: "700 11px " + YAZI, width: w - 16, overflow: "truncate" } });
-      graphic.push({ type: "text", left: x + 10, top: KUTU_Y + 25, style: { text: k[1], fill: C.metin, font: "800 20px " + YAZI } });
-      // 3. satir tepe (aylik ortalamanin hemen alti), 4. satir ince: son / erisim notu
+      // ortalama: deger, tepe: "deger / Maks" - ikisi ayni punto ve agirlikta (kutu-ort-N / kutu-tepe-N)
+      graphic.push({ id: "kutu-ort-" + i, type: "text", left: x + 10, top: KUTU_Y + ORT_Y, style: { text: k[1], fill: C.metin, font: "800 " + P + "px " + YAZI } });
       if (k[2]) {
-        var p = TEPE_PUNTO[0];
-        for (var j = 0; j < TEPE_PUNTO.length; j++) {
-          p = TEPE_PUNTO[j];
-          if (genislik("700 " + p[1] + "px " + YAZI, k[2][0]) + genislik("800 " + p[0] + "px " + YAZI, " " + k[2][1]) <= w - 18) break;
-        }
-        // ust konum, sayi puntosu kuculse de taban cizgisini sabit tutar (14 px'te KUTU_Y + 50)
-        graphic.push({ id: "kutu-tepe-" + i, type: "text", left: x + 10, top: KUTU_Y + Math.round(61 - 0.78 * p[0]),
-          style: { text: "{e|" + k[2][0] + "} " + k[2][1], rich: { e: { font: "700 " + p[1] + "px " + YAZI, fill: C.metin } },
-            fill: C.metin, font: "800 " + p[0] + "px " + YAZI, width: w - 16, overflow: "truncate" } });
+        graphic.push({ id: "kutu-tepe-" + i, type: "text", left: x + 10, top: KUTU_Y + TEPE_Y,
+          style: { text: k[2][1] + " {e|/ " + k[2][0] + "}", rich: { e: { font: "700 " + P + "px " + YAZI, fill: C.metin } },
+            fill: C.metin, font: "800 " + P + "px " + YAZI, width: w - 16, overflow: "truncate" } });
       }
-      if (k[3]) graphic.push({ type: "text", left: x + 10, top: KUTU_Y + (k[2] ? 68 : 52), style: { text: k[3], fill: C.ikincil, font: "600 11px " + YAZI, width: w - 16, overflow: "truncate" } });
+      // tepesi olmayan kutuda (Availability) ince not: olcum kapsami
+      if (k[3]) graphic.push({ type: "text", left: x + 10, top: KUTU_Y + TEPE_Y, style: { text: k[3], fill: C.ikincil, font: "600 11px " + YAZI, width: w - 16, overflow: "truncate" } });
     });
 
     // Dip notu: tek satir

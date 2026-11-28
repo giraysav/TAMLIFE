@@ -3,9 +3,9 @@
 // Kullanim: node grafik_dene.js <rapor-trafik.js> <veri.json> [tuval]
 //   tuval: bos = tuval yok (genislik() karakter sayisiyla tahmin eder); "genis" / "dar" = sahte 2B baglam, measureText hep 1000 / 1 px
 //   (tarayicidaki olcum yolu: sigmayan tepe satiri kuculur, sigan kuculmez).
-// Cikti (JSON): {"paneller": [...], "tepe": [{"metin", "deger_font", "etiket_font", "deger_fill", "etiket_fill"}],
+// Cikti (JSON): {"paneller": [...], "ort": [{"metin", "font"}] (id "kutu-ort-<n>"), "tepe": [{"metin", "deger_font", "etiket_font", "deger_fill", "etiket_fill"}],
 //   "kutular": [{"top", "yukseklik", "fill", "satirlar": [{"top", "punto", "metin"}]}], "idler": [...], "seri": n, "gorsel": n, "hata": "..."}
-// tepe: ozet kutucuklarindaki maks / en yuksek satirlari (id "kutu-tepe-<n>"); testler gorunurlugunu (kalin, buyuk punto, koyu renk) ve
+// ort / tepe: ozet kutucuklarindaki ortalama ve "<deger> / Maks" satirlari (id "kutu-ort-<n>" / "kutu-tepe-<n>"); testler gorunurlugunu (kalin, buyuk punto, koyu renk) ve
 // sigmasini denetler. kutular: kutu dikdortgeni ve icindeki metin satirlari (ust uste binme / tasma denetimi).
 const fs = require("fs");
 const vm = require("vm");
@@ -22,12 +22,13 @@ const ctx = { window, document, console, URL, Promise, setTimeout, clearTimeout,
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(betikYolu, "utf8"), ctx);
 const T = window.TamlifeTrafik;
-const sonuc = { paneller: [], tepe: [], kutular: [], idler: [], seri: 0, gorsel: 0, hata: "" };
+const sonuc = { paneller: [], ort: [], tepe: [], kutular: [], idler: [], seri: 0, gorsel: 0, hata: "" };
 try {
   const s = T.devreSecenek(veri.devreler[0], veri.aralik, veri.ayar, "tr");
   if (s) {
     sonuc.seri = s.series.length;
     sonuc.paneller = s.graphic.filter((g) => !g.id && g.style && g.style.font && g.style.font.startsWith("800 13px")).map((g) => g.style.text);
+    sonuc.ort = s.graphic.filter((g) => g.id && g.id.startsWith("kutu-ort-")).map((g) => ({ metin: g.style.text, font: g.style.font }));
     sonuc.tepe = s.graphic.filter((g) => g.id && g.id.startsWith("kutu-tepe-")).map((g) => ({
       metin: g.style.text.replace(/\{e\|([^}]*)\}/, "$1"), deger_font: g.style.font, etiket_font: g.style.rich.e.font,
       deger_fill: g.style.fill, etiket_fill: g.style.rich.e.fill,
