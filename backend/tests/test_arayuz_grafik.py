@@ -70,6 +70,15 @@ def test_rapor_grafigi_tum_paneller_ve_gorsel_uretilir(tmp_path):
     assert sonuc["paneller"] == ["Availability", "Trafik", "Delay & Jitter", "Packet Loss"]
     assert sonuc["seri"] == 6 and sonuc["gorsel"] == 1  # rapora bir gorsel eklenir
 
+    # 2026-11-28 kullanici: "rapora eklenen grafige nw_li (CI adi) bilgisi ekleme, sadece grafige verilen isim": ad verilmisse gorselde ve
+    # rapordaki baslikta CI adi gecmez; ad bos ise (baska ad yok) CI adi yazilir
+    assert "Merkez hat" in sonuc["metinler"] and not any("ci-ornek" in m for m in sonuc["metinler"])
+    assert sonuc["basliklar"][0].startswith("Merkez hat — ") and "ci-ornek" not in sonuc["basliklar"][0]
+    adsiz = _veri()
+    adsiz["devreler"][0]["baslik"] = ""
+    adsiz = _calistir(tmp_path, adsiz, "adsiz")
+    assert "ci-ornek" in adsiz["metinler"] and adsiz["basliklar"][0].startswith("ci-ornek — ")
+
     # 2026-11-28 kullanici: kutuda yalniz aylik ortalama ve peak; peak "<deger> / Maks" yazilir ("Maks <deger>" degil), "Son" degeri
     # yok, ortalama ile peak AYNI punto ve agirlikta (tum kutularda ortak punto)
     tepe = {t["metin"]: t for t in sonuc["tepe"]}

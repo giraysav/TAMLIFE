@@ -3,7 +3,7 @@
 // Kullanim: node grafik_dene.js <rapor-trafik.js> <veri.json> [tuval]
 //   tuval: bos = tuval yok (genislik() karakter sayisiyla tahmin eder); "genis" / "dar" = sahte 2B baglam, measureText hep 1000 / 1 px
 //   (tarayicidaki olcum yolu: sigmayan tepe satiri kuculur, sigan kuculmez).
-// Cikti (JSON): {"paneller": [...], "ort": [{"metin", "font"}] (id "kutu-ort-<n>"), "tepe": [{"metin", "deger_font", "etiket_font", "deger_fill", "etiket_fill"}],
+// Cikti (JSON): {"paneller": [...], "metinler": [grafikteki tum yazilar], "basliklar": [rapordaki gorsel basligi], "ort": [{"metin", "font"}] (id "kutu-ort-<n>"), "tepe": [{"metin", "deger_font", "etiket_font", "deger_fill", "etiket_fill"}],
 //   "kutular": [{"top", "yukseklik", "fill", "satirlar": [{"top", "punto", "metin"}]}], "idler": [...], "seri": n, "gorsel": n, "hata": "..."}
 // ort / tepe: ozet kutucuklarindaki ortalama ve "<deger> / Maks" satirlari (id "kutu-ort-<n>" / "kutu-tepe-<n>"); testler gorunurlugunu (kalin, buyuk punto, koyu renk) ve
 // sigmasini denetler. kutular: kutu dikdortgeni ve icindeki metin satirlari (ust uste binme / tasma denetimi).
@@ -22,12 +22,13 @@ const ctx = { window, document, console, URL, Promise, setTimeout, clearTimeout,
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(betikYolu, "utf8"), ctx);
 const T = window.TamlifeTrafik;
-const sonuc = { paneller: [], ort: [], tepe: [], kutular: [], idler: [], seri: 0, gorsel: 0, hata: "" };
+const sonuc = { paneller: [], metinler: [], basliklar: [], ort: [], tepe: [], kutular: [], idler: [], seri: 0, gorsel: 0, hata: "" };
 try {
   const s = T.devreSecenek(veri.devreler[0], veri.aralik, veri.ayar, "tr");
   if (s) {
     sonuc.seri = s.series.length;
     sonuc.paneller = s.graphic.filter((g) => !g.id && g.style && g.style.font && g.style.font.startsWith("800 13px")).map((g) => g.style.text);
+    sonuc.metinler = s.graphic.filter((g) => g.type === "text").map((g) => g.style.text);
     sonuc.ort = s.graphic.filter((g) => g.id && g.id.startsWith("kutu-ort-")).map((g) => ({ metin: g.style.text, font: g.style.font }));
     sonuc.tepe = s.graphic.filter((g) => g.id && g.id.startsWith("kutu-tepe-")).map((g) => ({
       metin: g.style.text.replace(/\{e\|([^}]*)\}/, "$1"), deger_font: g.style.font, etiket_font: g.style.rich.e.font,
@@ -47,5 +48,6 @@ try {
 window.echarts = { init: () => ({ setOption() {}, getDataURL: () => "data:image/png;base64,AAA", dispose() {} }) };
 T.gorseller(async () => veri, "/x", "tr").then((r) => {
   sonuc.gorsel = r.length;
+  sonuc.basliklar = r.map((x) => x.baslik);
   process.stdout.write(JSON.stringify(sonuc));
 });

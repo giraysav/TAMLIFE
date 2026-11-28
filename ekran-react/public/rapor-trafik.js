@@ -304,7 +304,7 @@
     // Baslik: devre + donem
     graphic.push({ type: "text", left: 12, top: 12, style: { text: devre.baslik || devre.ci, fill: C.metin, font: "800 15px " + YAZI, width: GENISLIK - 24, overflow: "truncate" } });
     graphic.push({ type: "text", left: 12, top: 33, style: {
-      text: (devre.baslik ? devre.ci + "   ·   " : "") + zamanMetni(r[0]) + "  –  " + zamanMetni(r[1]),
+      text: zamanMetni(r[0]) + "  –  " + zamanMetni(r[1]), // 2026-11-28 kullanici: CI adi (nw_li_...) gorselde yazmaz, yalniz grafige verilen ad
       fill: C.ikincil, font: "600 11.5px " + YAZI } });
 
     // Ozet kutucuklari
@@ -399,7 +399,7 @@
             }
             if (pngOnbellek[k]) {
               var adlar = METRIKLER.filter(function (x) { return ayar.metrikler.indexOf(x) >= 0; }).map(function (x) { return x === "trafik" ? m.giris + " / " + m.cikis : m[x]; });
-              cikti.push({ anahtar: "devre-" + d.id, baslik: d.ci + (d.baslik ? " · " + d.baslik : "") + " — " + adlar.join(", "), gorsel: pngOnbellek[k] });
+              cikti.push({ anahtar: "devre-" + d.id, baslik: (d.baslik || d.ci) + " — " + adlar.join(", "), gorsel: pngOnbellek[k] });
             }
           });
           return cikti;
