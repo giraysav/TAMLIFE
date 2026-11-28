@@ -131,7 +131,7 @@ Ayarlar `backend/.env` dosyasındadır (**git dışı; asla commit etmeyin, GitH
 
 ```powershell
 cd E:\TAMLIFE\backend
-..\.venv\Scripts\python -m pytest            # ~20 sn, 77 test (tests/)
+..\.venv\Scripts\python -m pytest            # ~25 sn, 115 test (tests/)
 ..\.venv\Scripts\python -m pytest tests_v35  # ~6 dk, v3.5 paketi: 734 geçer, 111 gerekçeli atlanır
 
 cd E:\TAMLIFE\ekran-react
@@ -177,8 +177,12 @@ denetim ağacı, MSSQL kartı, kazanç şeridi, bildirim yanıtı, telif notu gi
 `yonetim-sayfasi`, `tampon`, `temip-atama`, `urun-tutar`, `utilizasyon`, `onedesk-sayfasi`, `radar-sayfasi`, `ekip-ozeti`,
 `cekmece`, `sunum-metin`, ve `index.html`. Ayrıntı: `git log -- ekran-react/dist` (her yama commit iletisinde ne değiştiğini yazar).
 
-Elle yazılmış dosyalar (`rapor-trafik.js`, `topo-harita.js`, `veri-ozeti.js`, `util-puanlama.js`, `tr-iller.json`, ECharts ve
+Elle yazılmış dosyalar (`rapor-trafik.js`, `topo-harita.js`, `veri-ozeti.js`, `util-puanlama.js`, `util-model.js`, `tr-iller.json`, ECharts ve
 görseller) `public/` altındadır; derleme onları `dist/`'e aynen kopyalar.
+
+Utilizasyon > **Excel Modeli** ve **Kapasite Modeli** sekmeleri (2026-11-28, DEMO): `util-model.js` ekranları çizer; uçlar `GET /api/v1/skor/model` (canlı veriyle
+TAM doluluğu ve en az taşımalı dengeleme önerisi; `app/skor/kapasite.py`) ve `PUT /api/v1/skor/model/excel` (atama Excel'i bellekte okunur, panelle karşılaştırılır;
+`app/skor/excel_atama.py`). İkisi de **hiçbir şey kaydetmez**; varsayılan saatler ölçülmemiş planlama varsayımlarıdır, ekranda denenir.
 
 Taşıma bitene kadar derlenmiş pakete yama kuralları geçerli:
 - Önce dosyanın yedeği (`var\yedek\kod_once_<konu>_<zaman>\`), sonra yama betiği (her değişim tam bir kez eşleşmeli), sonra `node --check <dosya>`.

@@ -20,7 +20,7 @@ from app.erisim import utilizasyon_yetkisi
 from app.kullanicilar import kullanici_kaydi
 from app.ortak import KimlikTipi, govde_oku, ok
 from app.session import Principal
-from app.skor import kaynak_secimi, servis, urun_tutar
+from app.skor import excel_atama, kapasite, kaynak_secimi, servis, urun_tutar
 
 router = APIRouter(prefix="/api/v1/skor", tags=["skor"])
 
@@ -201,4 +201,28 @@ async def urun_tutar_yukle(
     veri = await govde_oku(request, get_settings().ingest_max_mb * 1048576)
     sonuc = await run_in_threadpool(_urun_tutar_yukle, musteri_id, veri, dosya or "urun_tutar.xlsx", user.username)
     _denetim(user, "skor.urun_tutar", f"musteri={musteri_id} ozet={len(sonuc['musteriler'])} eslesen={sonuc['eslesen']}")
+    return ok(sonuc)
+
+
+@router.get("/model")
+def kapasite_modeli(request: Request, user: Principal = Depends(utilizasyon_yetkisi), db: Session = Depends(get_db)) -> dict:
+    """Kapasite modeli DEMO (kapasite.py): canli veriyle TAM doluluk ve dengeleme onerisi. Sorgu parametreleri (gunluk_saat, idari_pay,
+    hedef_doluluk ...) varsayilanlari yalniz bu istek icin degistirir; hicbir sey kaydedilmez."""
+    sonuc = kapasite.hesapla(db, dict(request.query_params))
+    _denetim(user, "skor.model", f"tam={sonuc['ozet']['tam']} musteri={sonuc['ozet']['musteri']}")
+    return ok(sonuc)
+
+
+def _excel_analiz(veri: bytes, dosya: str) -> dict:
+    """Kendi oturumunda (threadpool): openpyxl okumasi CPU-yogun; olay dongusunu bekletmez. Okuma amacli - commit yok."""
+    with oturum() as db:
+        return excel_atama.analiz(db, veri, dosya)
+
+
+@router.put("/model/excel")
+async def model_excel(request: Request, dosya: str = Query(default="", max_length=200), user: Principal = Depends(utilizasyon_yetkisi)) -> dict:
+    """Excel atama modeli DEMO (excel_atama.py): ham .xlsx govdesi bellekte okunur, denge analizi ve panelle karsilastirma doner; KAYDEDILMEZ."""
+    veri = await govde_oku(request, get_settings().ingest_max_mb * 1048576)
+    sonuc = await run_in_threadpool(_excel_analiz, veri, dosya or "atama.xlsx")
+    _denetim(user, "skor.model_excel", f"musteri={sonuc['musteri']} tam={sonuc['tam']} eslesen={sonuc['karsilastirma']['eslesen']}")
     return ok(sonuc)

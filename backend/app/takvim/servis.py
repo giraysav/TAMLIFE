@@ -136,6 +136,26 @@ def _gunler(kullanici: str, bas: date, son: date) -> list[CalendarDay]:
     return sorted(satirlar, key=lambda r: r.day)
 
 
+def calisilabilir_gun(kullanici: str, bas: date, son: date) -> dict:
+    """[bas, son] arasindaki hafta ici gunlerden kisinin gercekten calisabilecegi gun sayisi (kapasite modeli, 2026-11-28).
+    is_gunu: hafta ici gun sayisi; calisilabilir: izin (yillik / sirket / rapor), resmi tatil ve yarim gun dusulmus hali. Kisinin kendi
+    kaydi kurum takviminden onceliklidir (tatilde calistiysa o gun sayilir); dosyasi olmayan kisi icin yalniz kurum gunleri dusulur."""
+    gunler = {g.day: g for g in _gunler(kullanici, bas, son)}
+    is_gunu = calisilabilir = 0.0
+    gun = bas
+    while gun <= son:
+        if gun.weekday() < 5:
+            is_gunu += 1
+            g = gunler.get(gun)
+            if g is None:
+                calisilabilir += 1
+            else:
+                yarilar = _yarilar(g)
+                calisilabilir += sum(a for d, a in yarilar if d == "calisiyor") + (0.5 if yarilar == [("arife_tatili", 1.0)] else 0)
+        gun += timedelta(days=1)
+    return {"is_gunu": is_gunu, "calisilabilir": calisilabilir}
+
+
 def _kurum_gunleri(bas: date, son: date) -> list[CalendarDay]:
     """Kurum takviminin (Turkcell'li Takvimi) donemdeki gunleri: kisinin dosyasina yazilmamis sanal satirlar."""
     gunler = []
