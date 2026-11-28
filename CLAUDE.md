@@ -24,6 +24,6 @@ Ayrıntılı mimari, kurulum ve test komutları: [README.md](README.md).
 - `dist/rapor-trafik.js` gibi yardımcı betikler değişince `dist-demo/` ve `public/` kopyaları da güncellenir.
 
 ## Test, commit, yayın
-- `cd backend; ..\.venv\Scripts\python -m pytest` (76) ve ayrı komutla `pytest tests_v35` (734 geçer, 110 gerekçeli atlanır).
+- `cd backend; ..\.venv\Scripts\python -m pytest` (77) ve ayrı komutla `pytest tests_v35` (734 geçer, 110 gerekçeli atlanır).
 - Paneli yeniden başlatmadan önce commit edilir.
 - Push yalnız kullanıcı isteyince, tek dal, etkileşimsiz; `.env`, veritabanı ve sırlar asla gönderilmez; `--all` / `--mirror` / force yok.

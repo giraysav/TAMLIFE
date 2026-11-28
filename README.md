@@ -131,7 +131,7 @@ Ayarlar `backend/.env` dosyasındadır (**git dışı; asla commit etmeyin, GitH
 
 ```powershell
 cd E:\TAMLIFE\backend
-..\.venv\Scripts\python -m pytest            # ~20 sn, 76 test (tests/)
+..\.venv\Scripts\python -m pytest            # ~20 sn, 77 test (tests/)
 ..\.venv\Scripts\python -m pytest tests_v35  # ~6 dk, v3.5 paketi: 734 geçer, 111 gerekçeli atlanır
 
 cd E:\TAMLIFE\ekran-react
