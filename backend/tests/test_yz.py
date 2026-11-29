@@ -47,79 +47,171 @@ def test_takma_modda_bilinen_adlar_ve_ci_adlari_kodlanir_kisa_adlar_degil():
     s = t.temizle("alfa holding a.ş. ile görüşüldü; FLO ve Ali Veli; hat nw_li_cust_me_alfa_01_nw_rt_ne80 kesildi")
     assert "Alfa" not in s and "Musteri-01" in s and "TAM-01" in s and "FLO" in s  # 4 harften kisa ad (yanlis eslesme riski) aranmaz
     assert "CI-01" in s and "nw_li" not in s
-    assert t.coz("Musteri-01 için TAM-01 ve CI-01 incelendi") == "Alfa Holding A.Ş. için Ali Veli ve CI-01 incelendi"  # adi bilinmeyen kod oldugu gibi kalir
-    assert Takma("gercek").coz("Musteri-01") == "Musteri-01"  # yalniz takma modda cozulur
+    assert t.coz("Musteri-01 için TAM-01 ve CI-01 ile CI-77 incelendi") == "Alfa Holding A.Ş. için Ali Veli ve nw_li_cust_me_alfa_01_nw_rt_ne80 ile CI-77 incelendi"  # adi bilinmeyen kod oldugu gibi kalir
+    assert Takma("gercek").coz("Musteri-01") == "Musteri-01"  # kayitli olmayan kod her modda oldugu gibi kalir
 
 
-# --- saglayici ------------------------------------------------------------------------------------------------------------------------
+def test_geri_donusumlu_maskeleme_ip_eposta_telefon_ve_adlar():
+    t = Takma()
+    t.bilinenler([("Alfa Holding A.Ş.", "Musteri", 1)])
+    metin = "Alfa Holding için 10.1.2.3 cihazı;\nali@firma.com.tr ve 0532 123 45 67 aranacak (nw_li_cust_me_alfa_01_nw_rt_ne80)."
+    giden = t.maskele(metin)
+    assert "10.1.2.3" not in giden and "@" not in giden and "123 45 67" not in giden and "Alfa" not in giden and "nw_li" not in giden
+    assert "\n" in giden  # satir sonlari korunur (metin uretiminde bicim bozulmaz)
+    assert "IP-01" in giden and "EPOSTA-01" in giden and "TEL-01" in giden and "Musteri-01" in giden and "CI-01" in giden
+    assert t.coz(giden) == metin  # model kodlari aynen yazinca yanit gercek degerlerle birebir geri gelir
+    assert t.coz("IP-01 yeniden basladi") == "10.1.2.3 yeniden basladi"
+    g = Takma("gercek")
+    assert "Alfa Holding" in g.maskele("Alfa Holding 10.1.2.3") and "10.1.2.3" not in g.maskele("Alfa Holding 10.1.2.3")  # gercek modda adlar kalir, IP yine maskelenir
+
+
+# --- saglayici (yerel, OpenAI uyumlu) -------------------------------------------------------------------------------------------------
 @pytest.fixture()
 def ortam(monkeypatch):
-    for ad in ("TAMLIFE_YZ_VERI_PAYLASIMI", "TAMLIFE_YZ_SAKA_ADRES", "TAMLIFE_YZ_SAKA_ANAHTAR", "TAMLIFE_YZ_SAKA_CA", "TAMLIFE_YZ_AJAN_MODEL", "TAMLIFE_YZ_VERI_MODU"):
+    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL", "TAMLIFE_YZ_YEREL_ANAHTAR", "TAMLIFE_YZ_YEREL_CA", "TAMLIFE_YZ_YEREL_SURE", "TAMLIFE_YZ_YEREL_DUSUNME", "TAMLIFE_YZ_AJAN_SURE", "TAMLIFE_YZ_VERI_MODU"):
         monkeypatch.delenv(ad, raising=False)
     return monkeypatch
 
 
-def _hazir(ortam):
-    ortam.setenv("TAMLIFE_YZ_VERI_PAYLASIMI", "izinli")
-    ortam.setenv("TAMLIFE_YZ_SAKA_ADRES", "https://saka.ornek/")
-    ortam.setenv("TAMLIFE_YZ_SAKA_ANAHTAR", "gizli-anahtar-123")
+def _hazir(ortam, adres="http://127.0.0.1:8088"):
+    ortam.setenv("TAMLIFE_YZ_YEREL_ADRES", adres)
+    ortam.setenv("TAMLIFE_YZ_YEREL_MODEL", "qwen3.5-4b")
 
 
-def test_durum_eksikleri_listeler_anahtari_gostermez(ortam):
+def test_durum_eksikleri_listeler_ve_veri_modu_adrese_gore(ortam):
     d = saglayici.durum()
-    assert d["hazir"] is False and d["model"] is None and set(d["eksik"]) == {"TAMLIFE_YZ_VERI_PAYLASIMI=izinli", "TAMLIFE_YZ_SAKA_ADRES", "TAMLIFE_YZ_SAKA_ANAHTAR"}
+    assert d["hazir"] is False and d["model"] is None and d["saglayici"] == "yerlesik" and set(d["eksik"]) == {"TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL"}
     _hazir(ortam)
     d = saglayici.durum()
-    assert d == {"hazir": True, "model": saglayici.VARSAYILAN_MODEL, "mod": "takma", "eksik": []} and "gizli" not in json.dumps(d)
-    ortam.setenv("TAMLIFE_YZ_VERI_MODU", "gercek")
-    ortam.setenv("TAMLIFE_YZ_AJAN_MODEL", "claude-sonnet-5-5")
-    assert saglayici.durum()["mod"] == "gercek" and saglayici.durum()["model"] == "claude-sonnet-5-5"
+    assert d == {"hazir": True, "saglayici": "yerel", "model": "qwen3.5-4b", "mod": "gercek", "yerel_makine": True, "eksik": []}  # bu makinede: veri cikmaz, adlar kodlanmaz
+    _hazir(ortam, "http://10.20.30.40:8088")
+    assert saglayici.durum()["mod"] == "takma" and saglayici.durum()["yerel_makine"] is False  # baska makine (yerel ag): adlar kodlanir
+    ortam.setenv("TAMLIFE_YZ_VERI_MODU", "sayi")
+    assert saglayici.veri_modu() == "sayi"
     ortam.setenv("TAMLIFE_YZ_VERI_MODU", "bilinmeyen")
-    assert saglayici.veri_modu() == "takma"  # gecersiz mod: guvenli varsayilan
+    assert saglayici.veri_modu() == "takma"  # gecersiz mod: adrese gore varsayilan
+
+
+def test_adres_v1_eklenir_ve_sure_ayarlari(ortam):
+    _hazir(ortam, "http://127.0.0.1:11434/")
+    assert saglayici.adres() == "http://127.0.0.1:11434/v1"
+    _hazir(ortam, "http://127.0.0.1:1234/v1")
+    assert saglayici.adres() == "http://127.0.0.1:1234/v1"
+    assert saglayici.ajan_suresi() == saglayici.VARSAYILAN_AJAN_SURESI
+    ortam.setenv("TAMLIFE_YZ_AJAN_SURE", "1200")
+    assert saglayici.ajan_suresi() == 1200
+    ortam.setenv("TAMLIFE_YZ_AJAN_SURE", "x")
+    assert saglayici.ajan_suresi() == saglayici.VARSAYILAN_AJAN_SURESI
 
 
 def test_mesaj_hazir_degilse_503(ortam):
     with pytest.raises(UygulamaHatasi) as e:
         saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])
-    assert e.value.kod == 503
+    assert e.value.kod == 503 and "TAMLIFE_YZ_YEREL_ADRES" in e.value.mesaj
+
+
+def test_dahili_bicim_openai_mesajlarina_cevrilir():
+    mesajlar = [
+        {"role": "user", "content": "Soru"},
+        {"role": "assistant", "content": [{"type": "text", "text": "Bakıyorum."}, {"type": "tool_use", "id": "t1", "name": "musteri_listesi", "input": {"adet": 3}}]},
+        {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": '{"toplam": 2}', "is_error": False}]},
+    ]
+    o = saglayici.mesajlari_cevir("Sistem istemi", mesajlar)
+    assert o[0] == {"role": "system", "content": "Sistem istemi"} and o[1] == {"role": "user", "content": "Soru"}
+    assert o[2]["role"] == "assistant" and o[2]["content"] == "Bakıyorum." and o[2]["tool_calls"] == [
+        {"id": "t1", "type": "function", "function": {"name": "musteri_listesi", "arguments": '{"adet": 3}'}}
+    ]
+    assert o[3] == {"role": "tool", "tool_call_id": "t1", "content": '{"toplam": 2}'}
+    yalniz_arac = saglayici.mesajlari_cevir("", [{"role": "assistant", "content": [{"type": "tool_use", "id": "t2", "name": "a", "input": {}}]}])
+    assert yalniz_arac[0]["content"] is None and len(yalniz_arac[0]["tool_calls"]) == 1  # metinsiz asistan mesaji: content None
+    assert saglayici.araclari_cevir([{"name": "a", "description": "d", "input_schema": {"type": "object"}}]) == [
+        {"type": "function", "function": {"name": "a", "description": "d", "parameters": {"type": "object"}}}
+    ]
+
+
+def test_openai_yaniti_dahili_bicime_cevrilir():
+    r = saglayici.yaniti_cevir({
+        "model": "qwen3.5-4b", "usage": {"prompt_tokens": 120, "completion_tokens": 30},
+        "choices": [{"finish_reason": "tool_calls", "message": {"content": "Önce bakayım.", "tool_calls": [
+            {"id": "c1", "type": "function", "function": {"name": "portfoy_ozeti", "arguments": "{}"}},
+            {"id": "c2", "type": "function", "function": {"name": "musteri_detayi", "arguments": {"musteri": "Musteri-01"}}},
+            {"type": "function", "function": {"name": "bozuk", "arguments": "{bozuk json"}},
+        ]}}],
+    })
+    assert r["stop_reason"] == "tool_use" and r["model"] == "qwen3.5-4b" and r["usage"] == {"input_tokens": 120, "output_tokens": 30}
+    assert r["content"][0] == {"type": "text", "text": "Önce bakayım."}
+    assert r["content"][1] == {"type": "tool_use", "id": "c1", "name": "portfoy_ozeti", "input": {}}
+    assert r["content"][2]["input"] == {"musteri": "Musteri-01"}  # arguman sozluk olarak da gelebilir
+    assert r["content"][3]["input"] == {} and r["content"][3]["id"] == "cagri_2"  # bozuk json: bos girdi (arac hata doner), kimlik uretilir
+    son = saglayici.yaniti_cevir({"choices": [{"finish_reason": "stop", "message": {"content": "Rapor."}}]})
+    assert son["stop_reason"] == "end_turn" and son["content"] == [{"type": "text", "text": "Rapor."}]
+    assert saglayici.yaniti_cevir({"choices": [{"finish_reason": "length", "message": {"content": "yarim"}}]})["stop_reason"] == "max_tokens"
+    assert saglayici.yaniti_cevir({})["content"] == []  # bos yanit cokmez
 
 
 def test_mesaj_istegi_dogru_kurar_ve_yaniti_doner(ortam):
     _hazir(ortam)
     gelen = {}
 
-    def sahte(adres, basliklar, govde, zaman_asimi):
-        gelen.update(adres=adres, basliklar=basliklar, govde=json.loads(govde), zaman_asimi=zaman_asimi)
-        return {"content": [{"type": "text", "text": "tamam"}], "usage": {"input_tokens": 3, "output_tokens": 1}}
+    def sahte(url, basliklar, govde, zaman_asimi):
+        gelen.update(url=url, basliklar=basliklar, govde=json.loads(govde), zaman_asimi=zaman_asimi)
+        return {"model": "qwen3.5-4b", "choices": [{"finish_reason": "stop", "message": {"content": "tamam"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}
 
     ortam.setattr(saglayici, "_gonder", sahte)
-    r = saglayici.mesaj(mesajlar=[{"role": "user", "content": "merhaba"}], sistem="sen bir ajansin", araclar=[{"name": "a"}], max_tokens=50, zaman_asimi=9)
-    assert r["content"][0]["text"] == "tamam" and gelen["adres"] == "https://saka.ornek/v1/messages" and gelen["zaman_asimi"] == 9
-    assert gelen["govde"]["system"] == "sen bir ajansin" and gelen["govde"]["tools"] == [{"name": "a"}] and gelen["govde"]["max_tokens"] == 50
-    assert gelen["basliklar"]["x-api-key"] == "gizli-anahtar-123" and gelen["basliklar"]["anthropic-version"] == saglayici.ANTHROPIC_SURUM
+    r = saglayici.mesaj(mesajlar=[{"role": "user", "content": "merhaba"}], sistem="sen bir ajansin", araclar=[{"name": "a", "description": "d", "input_schema": {"type": "object"}}], max_tokens=50, zaman_asimi=9)
+    assert r["content"] == [{"type": "text", "text": "tamam"}] and r["usage"] == {"input_tokens": 3, "output_tokens": 1}
+    assert gelen["url"] == "http://127.0.0.1:8088/v1/chat/completions" and gelen["zaman_asimi"] == saglayici.VARSAYILAN_TUR_SURESI  # CPU'da yavas: en az varsayilan tur suresi
+    g = gelen["govde"]
+    assert g["model"] == "qwen3.5-4b" and g["max_tokens"] == 50 and g["stream"] is False and g["messages"][0] == {"role": "system", "content": "sen bir ajansin"} and g["tools"][0]["function"]["name"] == "a"
+    assert "authorization" not in gelen["basliklar"]  # anahtar istenmez
+    assert g["chat_template_kwargs"] == {"enable_thinking": False}  # dusunen modelin gizli akil yurutmesi varsayilan kapali (hiz, bos yanit onlenir)
+    ortam.setenv("TAMLIFE_YZ_YEREL_DUSUNME", "1")
+    saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])
+    assert "chat_template_kwargs" not in gelen["govde"]
+    ortam.delenv("TAMLIFE_YZ_YEREL_DUSUNME")
+    ortam.setenv("TAMLIFE_YZ_YEREL_ANAHTAR", "yerel-anahtar")
+    ortam.setenv("TAMLIFE_YZ_YEREL_SURE", "1200")
+    saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}], zaman_asimi=9)
+    assert gelen["basliklar"]["authorization"] == "Bearer yerel-anahtar" and gelen["zaman_asimi"] == 1200
 
 
-def test_gecici_hatada_yeniden_dener_kalici_hatada_dusurur_anahtari_sizdirmaz(ortam):
+def test_gecici_hatada_bir_kez_yeniden_dener_ulasilamazsa_sade_502(ortam):
     _hazir(ortam)
     ortam.setattr(saglayici.time, "sleep", lambda s: None)
     cagri = []
 
     def gecici(*a):
         cagri.append(1)
-        if len(cagri) < 3:
+        if len(cagri) < 2:
             raise urllib.error.HTTPError("u", 503, "kapali", None, None)  # type: ignore[arg-type]
-        return {"content": []}
+        return {"choices": [{"message": {"content": "ok"}}]}
 
     ortam.setattr(saglayici, "_gonder", gecici)
-    assert saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}]) == {"content": []} and len(cagri) == 3
+    assert saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])["content"][0]["text"] == "ok" and len(cagri) == 2
 
-    def kalici(*a):
-        raise urllib.error.HTTPError("https://saka.ornek/v1/messages?key=gizli-anahtar-123", 401, "yetkisiz", None, None)  # type: ignore[arg-type]
+    def kapali(*a):
+        raise urllib.error.URLError("connection refused 127.0.0.1:8088")
 
-    ortam.setattr(saglayici, "_gonder", kalici)
+    ortam.setattr(saglayici, "_gonder", kapali)
     with pytest.raises(UygulamaHatasi) as e:
         saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])
-    assert e.value.kod == 502 and "gizli" not in e.value.mesaj and "saka.ornek" not in e.value.mesaj
+    assert e.value.kod == 502 and "çalışıyor mu" in e.value.mesaj and "8088" not in e.value.mesaj and "127.0.0.1" not in e.value.mesaj  # adres / ham hata gosterilmez
+
+    def model_yok(*a):
+        raise urllib.error.HTTPError("u", 404, "yok", None, None)  # type: ignore[arg-type]
+
+    ortam.setattr(saglayici, "_gonder", model_yok)
+    with pytest.raises(UygulamaHatasi) as e2:
+        saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])
+    assert "model yüklü mü" in e2.value.mesaj
+
+    def yavas(*a):
+        raise TimeoutError
+
+    ortam.setattr(saglayici, "_gonder", yavas)
+    with pytest.raises(UygulamaHatasi) as e3:
+        saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])
+    assert "zaman aşımı" in e3.value.mesaj
 
 
 # --- araclar --------------------------------------------------------------------------------------------------------------------------

@@ -21,7 +21,7 @@ TAM_A = Principal(username="tam_a", role="TeamMember", is_admin=False)
 
 @pytest.fixture()
 def hazir_ortam(monkeypatch):
-    for ad, deger in (("TAMLIFE_YZ_VERI_PAYLASIMI", "izinli"), ("TAMLIFE_YZ_SAKA_ADRES", "https://saka.ornek"), ("TAMLIFE_YZ_SAKA_ANAHTAR", "gizli-123")):
+    for ad, deger in (("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088"), ("TAMLIFE_YZ_YEREL_MODEL", "qwen3.5-4b"), ("TAMLIFE_YZ_YEREL_ANAHTAR", "gizli-123")):
         monkeypatch.setenv(ad, deger)
     isler.sifirla()
     yield monkeypatch
@@ -45,16 +45,16 @@ def _sahte_ajan(monkeypatch, sen):
 
 
 def test_api_hazir_degilken_503_ve_durum_eksikleri_listeler(istemci, monkeypatch):
-    for ad in ("TAMLIFE_YZ_VERI_PAYLASIMI", "TAMLIFE_YZ_SAKA_ADRES", "TAMLIFE_YZ_SAKA_ANAHTAR"):
+    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL", "TAMLIFE_YZ_YEREL_ANAHTAR"):
         monkeypatch.delenv(ad, raising=False)
     isler.sifirla()
     kullanici_ekle("yonetici", "admin")
     assert istemci.get("/api/v1/yz/durum").status_code == 401  # oturumsuz
     giris(istemci, "yonetici")
     d = istemci.get("/api/v1/yz/durum").json()["data"]
-    assert d["hazir"] is False and "TAMLIFE_YZ_SAKA_ANAHTAR" in d["eksik"] and d["model"] is None
+    assert d["hazir"] is False and "TAMLIFE_YZ_YEREL_ADRES" in d["eksik"] and d["model"] is None
     r = istemci.post("/api/v1/yz/analiz", json={"soru": "Portföyün durumu nedir?"})
-    assert r.status_code == 503 and "TAMLIFE_YZ_SAKA_ANAHTAR" in r.json()["detail"]
+    assert r.status_code == 503 and "TAMLIFE_YZ_YEREL_ADRES" in r.json()["detail"]
     assert istemci.post("/api/v1/yz/analiz", json={"soru": "kisa"}).status_code == 422  # en az 5 karakter
 
 
@@ -73,7 +73,7 @@ def test_api_analiz_baslat_oku_gecmis_ve_yetki(istemci, hazir_ortam):
     gecmis = istemci.get("/api/v1/yz/gecmis").json()["data"]["analizler"]
     assert len(gecmis) == 1 and gecmis[0]["durum"] == "tamam" and gecmis[0]["arac"] == 1
     tek = istemci.get(f"/api/v1/yz/gecmis/{gecmis[0]['id']}").json()["data"]
-    assert tek["yanit"].startswith("## Özet") and tek["mod"] == "takma" and tek["iz"][0]["arac"] == "musteri_listesi"
+    assert tek["yanit"].startswith("## Özet") and tek["mod"] == "gercek" and tek["iz"][0]["arac"] == "musteri_listesi"
     with oturum() as db:
         satir = db.get(YzAnaliz, gecmis[0]["id"])
         assert "gizli-123" not in json.dumps([satir.question, satir.answer, satir.trace, satir.usage])  # anahtar hicbir yere yazilmaz

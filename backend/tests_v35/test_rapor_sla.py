@@ -236,11 +236,10 @@ def test_sla_analizi_yerlesik_ozet_ve_yz(veri, monkeypatch):
         "2 alarm records were closed" in en["ozet"]["bilgi"]
         and "Alarm record no. 4 (ACIK-KAYIT, Hat Down) is still open" in en["ozet"]["devam"]
     )
-    assert en["yz"]["yorum"] is None and "TAMLIFE_YZ_SAGLAYICI" in en["yz"]["neden"]
+    assert en["yz"]["yorum"] is None and "TAMLIFE_YZ_YEREL_ADRES" in en["yz"]["neden"]
     # YZ acik: modele musteri adi gitmez, ozet gider
-    monkeypatch.setenv("TAMLIFE_YZ_SAGLAYICI", "anthropic")
-    monkeypatch.setenv("TAMLIFE_YZ_VERI_PAYLASIMI", "izinli")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anahtar-degil-gercek")
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_MODEL", "yerel-model")
     giden = {}
 
     def sahte(icerik, **k):
@@ -277,9 +276,8 @@ def test_metin_cevirisi(veri, monkeypatch, tmp_path):
         raise ceviri.CeviriYok("kutuphane")
 
     monkeypatch.setattr(ceviri, "_modelle", coker)
-    monkeypatch.setenv("TAMLIFE_YZ_SAGLAYICI", "anthropic")
-    monkeypatch.setenv("TAMLIFE_YZ_VERI_PAYLASIMI", "izinli")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anahtar-degil-gercek")
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_MODEL", "yerel-model")
     monkeypatch.setattr(yz, "tamamla", lambda icerik, **k: 'Tamam: {"olumlu": "The line was fixed."}')
     d = veri.post(url, json={"alanlar": {"olumlu": "Hat düzeldi."}}, headers=hdr).json()["data"]
     assert d == {"alanlar": {"olumlu": "The line was fixed."}, "kaynak": "yz"}

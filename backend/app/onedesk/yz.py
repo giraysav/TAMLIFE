@@ -1,52 +1,30 @@
 # Copyright (c) 2026 Giray Sav. Tum haklari saklidir. TAMLIFE paneli - izinsiz kopyalanamaz, dagitilamaz.
-"""RCA icin LLM cozum yorumu (istege bagli). Varsayilan KAPALI. Aylik rapor da (SLA analizi, ceviri) `tamamla` ile ayni ayari kullanir.
+"""Tek seferlik YZ metin uretimi (RCA cozum yorumu, Radar yorumu, aylik rapor SLA ozeti ve ceviri yedegi). Varsayilan KAPALI.
 
-Acik olmasi icin ucu de gerekir:
-  TAMLIFE_YZ_SAGLAYICI=anthropic, TAMLIFE_YZ_VERI_PAYLASIMI=izinli, ANTHROPIC_API_KEY (ortam degiskeni; koda/DB'ye yazilmaz).
-  Anahtar bir calisma alanina bagli degilse ANTHROPIC_WORKSPACE_ID de verilir (istege `anthropic-workspace-id` basligi eklenir).
-Modele YALNIZ kok sebep metinleri (kirpilmis) ve sayilar gider; musteri ve lokasyon adi gonderilmez.
-Kurumsal veri politikasi onayi olmadan VERI_PAYLASIMI acilmamali. Yeni bagimlilik yok (standart kutuphane).
+2026-11-29: bu cagrilar TAM analiz ajaniyla (app/yz) AYNI cekirdegi kullanir: YEREL YZ uygulamasi (app.yz.saglayici; llama.cpp server / Ollama /
+LM Studio, OpenAI uyumlu uc) ve AYNI ayarlar (TAMLIFE_YZ_YEREL_ADRES, TAMLIFE_YZ_YEREL_MODEL; bkz. app/yz/saglayici.py). Disariya (bulut API) hicbir
+veri gitmez, anahtar gerekmez; eski api.anthropic.com yolu ve ANTHROPIC_API_KEY / TAMLIFE_YZ_SAGLAYICI ayarlari KALKTI. Veri politikasi ajanla ayni:
+modele giden metindeki IP / e-posta / telefon ve (gercek mod haric) musteri / CI / kisi adlari kodlanir, yanittaki kodlar yerelde gercek
+degerlerle degistirilir (app.yz.takma.maskele / coz). Yeni bagimlilik yok (standart kutuphane).
 """
 
 from __future__ import annotations
 
-import json
-import os
-import urllib.error
-import urllib.request
+from typing import Any
 
+from app.db import oturum
 from app.dil import m
 from app.ortak import UygulamaHatasi
+from app.yz import araclar, saglayici
 
-ADRES = "https://api.anthropic.com/v1/messages"
-VARSAYILAN_MODEL = "claude-opus-5-5"
 ZAMAN_ASIMI = 40
 EN_COK_GRUP = 8
 
 
-def _ortam(ad: str) -> str:
-    return (os.environ.get(ad) or "").strip()
-
-
-def durum() -> dict[str, object]:
-    """Arayuze: saglayici ve hazir olup olmadigi (anahtar degeri ASLA donmez)."""
-    saglayici = _ortam("TAMLIFE_YZ_SAGLAYICI").lower() or "yerlesik"
-    paylasim = _ortam("TAMLIFE_YZ_VERI_PAYLASIMI").lower() == "izinli"
-    anahtar = bool(_ortam("ANTHROPIC_API_KEY"))
-    hazir = saglayici == "anthropic" and paylasim and anahtar
-    eksik = []
-    if saglayici != "anthropic":
-        eksik.append("TAMLIFE_YZ_SAGLAYICI=anthropic")
-    if not paylasim:
-        eksik.append("TAMLIFE_YZ_VERI_PAYLASIMI=izinli")
-    if not anahtar:
-        eksik.append("ANTHROPIC_API_KEY")
-    return {
-        "saglayici": "anthropic" if saglayici == "anthropic" else "yerlesik",
-        "hazir": hazir,
-        "model": (_ortam("TAMLIFE_YZ_MODEL") or VARSAYILAN_MODEL) if hazir else None,
-        "eksik": [] if hazir else eksik,
-    }
+def durum() -> dict[str, Any]:
+    """Arayuze: saglayici ve hazir olup olmadigi (anahtar degeri ASLA donmez). Kapaliyken saglayici 'yerlesik' (YZ'siz yerlesik ozet)."""
+    d = saglayici.durum()
+    return {"saglayici": d["saglayici"], "hazir": d["hazir"], "model": d["model"], "eksik": d["eksik"]}
 
 
 def istem(gruplar: list[dict]) -> str:
@@ -67,24 +45,12 @@ def yorumla(gruplar: list[dict]) -> str:
 
 
 def tamamla(icerik: str, *, sistem: str = "", max_tokens: int = 1200, zaman_asimi: int = ZAMAN_ASIMI, sinir: int = 6000) -> str:
-    """Tek istek, duz metin yanit. Kapaliysa 503; anahtar degeri hicbir hata metnine girmez."""
-    d = durum()
-    if not d["hazir"]:
-        raise UygulamaHatasi(503, m("YZ kapalı: ", "AI is disabled: ") + ", ".join(str(e) for e in d["eksik"]) + m(" gerekli.", " required."))
-    istek_govdesi: dict = {"model": d["model"], "max_tokens": max_tokens, "messages": [{"role": "user", "content": icerik}]}
-    if sistem:
-        istek_govdesi["system"] = sistem
-    govde = json.dumps(istek_govdesi, ensure_ascii=False).encode("utf-8")
-    basliklar = {"content-type": "application/json", "x-api-key": _ortam("ANTHROPIC_API_KEY"), "anthropic-version": "2023-06-01"}
-    if _ortam("ANTHROPIC_WORKSPACE_ID"):  # calisma alanina bagli olmayan (kurum duzeyi) anahtar bu basligi ister
-        basliklar["anthropic-workspace-id"] = _ortam("ANTHROPIC_WORKSPACE_ID")
-    istek = urllib.request.Request(ADRES, data=govde, method="POST", headers=basliklar)
-    try:
-        with urllib.request.urlopen(istek, timeout=zaman_asimi) as yanit:
-            veri = json.loads(yanit.read().decode("utf-8"))
-        metin = "".join(b.get("text", "") for b in veri.get("content", []) if isinstance(b, dict) and b.get("type") == "text").strip()
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError):
-        raise UygulamaHatasi(502, m("YZ servisine ulaşılamadı; daha sonra tekrar deneyin.", "Could not reach the AI service; try again later.")) from None
+    """Tek istek, duz metin yanit. Kapaliysa 503; anahtar degeri hicbir hata metnine girmez. Istek metni modele gitmeden maskelenir, yanit geri cozulur."""
+    saglayici.hazir_olmali()
+    with oturum() as db:
+        takma = araclar.takma_olustur(db, saglayici.veri_modu())
+    yanit = saglayici.mesaj(mesajlar=[{"role": "user", "content": takma.maskele(icerik)}], sistem=sistem, max_tokens=max_tokens, zaman_asimi=zaman_asimi)
+    metin = "".join(b.get("text", "") for b in yanit.get("content", []) if isinstance(b, dict) and b.get("type") == "text").strip()
     if not metin:
         raise UygulamaHatasi(502, m("YZ servisi boş yanıt döndürdü.", "The AI service returned an empty response."))
-    return metin[:sinir]
+    return takma.coz(metin)[:sinir]

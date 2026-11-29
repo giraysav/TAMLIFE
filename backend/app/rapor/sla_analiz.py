@@ -8,8 +8,8 @@ Iki katman:
   1) Yerlesik analiz (her zaman, cevrimdisi): Detay sayfalarindaki kapanan Alarm/Sikayet/Talep kayitlari CI Adi bazinda;
      tur basina adet, Kategori ve Cagri Servisi dagilimi, en cok tekrar edenin kok sebebi / yapilan cozum ve kural
      tabanli kalici onlem onerileri; 'Hat Availability' ozeti ve donem sayilari. Hicbir veri disari cikmaz.
-  2) YZ yorumu (istege bagli): onedesk/yz.py ile AYNI ayar (TAMLIFE_YZ_SAGLAYICI=anthropic, TAMLIFE_YZ_VERI_PAYLASIMI=izinli,
-     ANTHROPIC_API_KEY). Modele yalniz OZET gider (en cok 10 CI, kirpilmis metinler); musteri adi gonderilmez.
+  2) YZ yorumu (istege bagli): onedesk/yz.py ile AYNI ayar (TAMLIFE_YZ_YEREL_ADRES / TAMLIFE_YZ_YEREL_MODEL: yerel YZ uygulamasi, disariya veri gitmez).
+     Modele yalniz OZET gider (en cok 10 CI, kirpilmis metinler); musteri adi gonderilmez, CI adi ve IP kodlanir, yanitta geri konur.
 Ozet metin rapor dilinde uretilir (tr/en); personel rapora eklemeden once gozden gecirir. Iki parca (kullanici karari
 2026-10-11): 'bilgi' (SLA Excel verileri + donem ozeti + tekrar eden sorunlar; maddeler arasinda bos satir) ve 'devam'
 (Devam Eden Calismalar: YALNIZ musteri tarafindaki acik kayitlar numarasiyla; acik kayit yoksa bos kalir, alanin varsayilan

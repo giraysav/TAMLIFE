@@ -169,35 +169,32 @@ def login_hdr(client):
 
 
 def test_onedesk_yz_yorumu_yalniz_kok_sebep_gonderir(veri, monkeypatch):
+    """2026-11-29: YZ yorumu YEREL modelle (app.yz.saglayici, OpenAI uyumlu uc); musteri / lokasyon adi ve IP modele gitmez."""
+    from app.yz import saglayici
+
     hdr = login_ok(veri)
     with Session(engine()) as db:
-        _kayit(db, root_cause="Fiber kablo kesildi (devre 12)", external_key="y1", customer_label="Gizli Musteri A.S.", location="Gizli Lokasyon")
+        _kayit(db, root_cause="Fiber kablo kesildi (devre 12, cihaz 10.9.8.7)", external_key="y1", customer_label="Gizli Musteri A.S.", location="Gizli Lokasyon")
         db.commit()
-    monkeypatch.setenv("TAMLIFE_YZ_SAGLAYICI", "anthropic")
-    assert veri.post("/api/v1/onedesk/yz-yorum", headers=hdr).status_code == 503  # veri paylasimi izni ve anahtar yok
-    monkeypatch.setenv("TAMLIFE_YZ_VERI_PAYLASIMI", "izinli")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-anahtar-degil-gercek")
+    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL", "TAMLIFE_YZ_VERI_MODU"):
+        monkeypatch.delenv(ad, raising=False)
+    assert veri.post("/api/v1/onedesk/yz-yorum", headers=hdr).status_code == 503  # yerel uygulama ayari yok
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_MODEL", "yerel-model")
     gonderilen = {}
 
-    class Yanit(io.BytesIO):
-        def __enter__(self):
-            return self
+    def sahte(url, basliklar, govde, zaman_asimi):
+        gonderilen["govde"] = govde.decode("utf-8")
+        gonderilen["adres"] = url
+        return {"choices": [{"finish_reason": "stop", "message": {"content": "1. Fiber yedekliliği sağlayın."}}]}
 
-        def __exit__(self, *a):
-            return False
-
-    def sahte(istek, timeout):
-        gonderilen["govde"] = istek.data.decode("utf-8")
-        gonderilen["adres"] = istek.full_url
-        return Yanit(json.dumps({"content": [{"type": "text", "text": "1. Fiber yedekliliği sağlayın."}]}).encode())
-
-    monkeypatch.setattr(yz.urllib.request, "urlopen", sahte)
+    monkeypatch.setattr(saglayici, "_gonder", sahte)
     r = veri.post("/api/v1/onedesk/yz-yorum", headers=hdr)
     assert r.status_code == 200 and "Fiber yedekliliği" in r.json()["data"]["yorum"]
-    assert gonderilen["adres"] == yz.ADRES
+    assert gonderilen["adres"] == "http://127.0.0.1:8088/v1/chat/completions"
     assert "Fiber kablo kesildi" in gonderilen["govde"] and "Gizli Musteri" not in gonderilen["govde"] and "Gizli Lokasyon" not in gonderilen["govde"]
-    assert "test-anahtar" not in r.text
-    assert veri.get("/api/v1/onedesk/oneriler").json()["data"]["yz"] == {"saglayici": "anthropic", "hazir": True, "model": yz.VARSAYILAN_MODEL, "eksik": []}
+    assert "10.9.8.7" not in gonderilen["govde"] and "IP-01" in gonderilen["govde"]  # IP kodlanir (geri donusumlu maskeleme)
+    assert veri.get("/api/v1/onedesk/oneriler").json()["data"]["yz"] == {"saglayici": "yerel", "hazir": True, "model": "yerel-model", "eksik": []}
 
 
 def test_onedesk_yonetici_hepsini_personel_kendi_kartlarini_gorur(veri, monkeypatch):

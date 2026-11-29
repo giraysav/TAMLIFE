@@ -20,7 +20,7 @@ EPOSTA = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 TELEFON = re.compile(r"(?<!\w)(?:\+?90|0)?[\s-]?\(?5\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d)")
 CI_ADI = re.compile(r"\bnw_[a-z0-9_.\-]{6,}", re.IGNORECASE)
 EN_KISA_AD = 4  # bundan kisa adlar serbest metinde aranmaz (yanlis eslesme: "FLO", "AFAD")
-KOD_DESENI = re.compile(r"\b(Musteri|CI|TAM)-(\d{2,3})\b")
+KOD_DESENI = re.compile(r"\b(Musteri|CI|TAM|IP|EPOSTA|TEL)-(\d{2,3})\b")
 # Unvandaki sirket eki ("A.Ş.", "Anonim Şirketi", "Ltd. Şti.", "Tic. ..."): kullanici sorusunda "Alfa Holding" yazinca "Alfa Holding A.Ş." bulunsun
 SIRKET_EKI = re.compile(r"\s+(?:a\.?\s?ş\.?|anonim\s+şirketi|anonim\s+sirketi|ltd\.?(?:\s+şti\.?)?|limited\s+şirketi|tic\..*|ticaret.*)$", re.IGNORECASE)
 
@@ -64,18 +64,18 @@ class Takma:
     def bilinenler(self, adlar: Iterable[tuple[str, str, int | str]]) -> None:
         """Serbest metinde aranacak bilinen adlar [(ad, tur, anahtar)]; eslesince kodlanir (kod o an verilir). Sirket eki atilmis kisa ad da
         (benzersizse) aranir; ayni ad birden cok varliga aitse (cati / istirak ayni unvan) ilk kayit kazanir."""
-        kisa: dict[str, set[tuple[str, int | str]]] = defaultdict(set)
+        kisa: dict[str, dict[tuple[str, int | str], str]] = defaultdict(dict)  # kisa ad -> {(tur, anahtar): tam unvan}
         for ad, tur, anahtar in adlar:
             if len(ad or "") < EN_KISA_AD:
                 continue
             self._bilinen.setdefault(ad.lower(), (tur, anahtar, ad))
             alias = SIRKET_EKI.sub("", ad).strip()
             if alias != ad and len(alias) >= EN_KISA_AD:
-                kisa[alias.lower()].add((tur, anahtar))
+                kisa[alias.lower()][(tur, anahtar)] = ad
         for alias, varliklar in kisa.items():
             if len(varliklar) == 1 and alias not in self._bilinen:  # belirsiz kisa ad (iki farkli varlik) eklenmez
-                tur, anahtar = next(iter(varliklar))
-                self._bilinen[alias] = (tur, anahtar, alias)
+                (tur, anahtar), tam_ad = next(iter(varliklar.items()))
+                self._bilinen[alias] = (tur, anahtar, tam_ad)  # yanitta kisa adin degil TAM unvanin geri konmasi icin
         self._deseni = None
 
     def temizle(self, metin: object, azami: int = 400) -> str:
@@ -86,23 +86,34 @@ class Takma:
         """KULLANICI SORUSU: veri degil talimattir, sayi modunda da gider; ama adlar (gercek mod haric) ve IP / e-posta / telefon temizlenir."""
         return self._kodla(metin, azami, self.mod != "gercek")
 
-    def _kodla(self, metin: object, azami: int, adlari_kodla: bool) -> str:
+    def maskele(self, metin: object) -> str:
+        """METIN URETIMI (SLA ozeti, ceviri ...): modele giden metindeki IP / e-posta / telefon ve (gercek mod haric) adlar GERI DONUSUMLU kodlanir
+        (IP-01, EPOSTA-01, TEL-01, Musteri-07, CI-12); bosluk ve satir sonlari korunur. Model kodlari yanitta aynen yazar, coz() gercek degerlerle geri koyar."""
+        return self._kodla(metin, 10**9, self.mod != "gercek", geri=True)
+
+    def _kodla(self, metin: object, azami: int, adlari_kodla: bool, geri: bool = False) -> str:
         s = str(metin or "")
-        s = EPOSTA.sub("[e-posta]", s)
-        s = IP.sub("[ip]", s)
-        s = TELEFON.sub("[telefon]", s)
+        if geri:
+            s = EPOSTA.sub(lambda g: self.kod("EPOSTA", g.group(0).lower(), g.group(0)), s)
+            s = IP.sub(lambda g: self.kod("IP", g.group(0), g.group(0)), s)
+            s = TELEFON.sub(lambda g: self.kod("TEL", " ".join(g.group(0).split()), g.group(0)), s)
+        else:
+            s = EPOSTA.sub("[e-posta]", s)
+            s = IP.sub("[ip]", s)
+            s = TELEFON.sub("[telefon]", s)
         if adlari_kodla:
-            s = CI_ADI.sub(lambda g: self.kod("CI", g.group(0).lower()), s)
+            s = CI_ADI.sub(lambda g: self.kod("CI", g.group(0).lower(), g.group(0)), s)
             if self._bilinen:
                 if self._deseni is None:
                     ad_lari = sorted(self._bilinen, key=len, reverse=True)
                     self._deseni = re.compile(r"(?<!\w)(" + "|".join(re.escape(a) for a in ad_lari) + r")(?!\w)", re.IGNORECASE)
-                s = self._deseni.sub(lambda g: self.kod(*self._bilinen[g.group(1).lower()]), s)
-        return " ".join(s.split())[:azami]
+                if geri:  # metin uretimi: yanitta metindeki yazilis aynen geri gelsin ("Alfa Holding" -> "Alfa Holding", unvan genisletilmez)
+                    s = self._deseni.sub(lambda g: self.kod(*self._bilinen[g.group(1).lower()][:2], g.group(1)), s)
+                else:
+                    s = self._deseni.sub(lambda g: self.kod(*self._bilinen[g.group(1).lower()]), s)
+        return s[:azami] if geri else " ".join(s.split())[:azami]
 
     # --- yanit -----------------------------------------------------------------------------------------------------------------
     def coz(self, metin: str) -> str:
-        """Modelin yanitindaki kodlari gercek adlarla degistirir (yalniz bu analizde gorulen kodlar). 'gercek' modda dokunmaz."""
-        if self.mod != "takma":
-            return metin
+        """Modelin yanitindaki kodlari gercek degerlerle degistirir (yalniz bu islemde gorulen, adi bilinen kodlar; digerleri oldugu gibi kalir)."""
         return KOD_DESENI.sub(lambda g: self._ad.get(g.group(0), g.group(0)), metin)

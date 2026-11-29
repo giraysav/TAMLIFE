@@ -38,7 +38,7 @@ from app.yz.takma import Takma
 
 TR = timezone(timedelta(hours=3))
 KAYIT_TURLERI = ("alarm", "sikayet", "talep")
-EN_COK_CIKTI_BAYT = 9000  # bir arac sonucunun azami JSON uzunlugu (modelin baglamini sismirmemek icin)
+EN_COK_CIKTI_BAYT = 6000  # bir arac sonucunun azami JSON uzunlugu (yerel kucuk modelin baglamini sismirmemek icin)
 
 
 class AracHatasi(Exception):
@@ -247,7 +247,7 @@ def ci_kirilimi(b: Baglam, g: dict) -> dict:
     toplam = sum(v["adet"] for v in ci.values())
     return {
         "musteri": b.musteri_kodu(c), "tur": tur, "pencere_gun": 180, "toplam_kayit": toplam, "farkli_ci": len(ci),
-        "ci": [{"ci": b.takma.kod("CI", lok.lower()) if lok != "—" else "—", "adet": v["adet"], "pay": round(v["adet"] / toplam, 3) if toplam else 0, "acik": v["acik"],
+        "ci": [{"ci": b.takma.kod("CI", lok.lower(), lok) if lok != "—" else "—", "adet": v["adet"], "pay": round(v["adet"] / toplam, 3) if toplam else 0, "acik": v["acik"],
                 "ort_kapanma_saat": round(statistics.fmean(v["sure"]), 1) if v["sure"] else None, "en_sik_kategori": (v["kategori"].most_common(1) or [("", 0)])[0][0]} for lok, v in en],
     }  # fmt: skip
 
@@ -276,7 +276,7 @@ def acik_kayitlar(b: Baglam, g: dict) -> dict:
     satirlar = []
     for tur, acilis, kat, lok in b.db.execute(sorgu):
         yas = _saat(acilis, simdi)
-        satirlar.append({"tur": tur, "yas_gun": round(yas / 24, 1) if yas is not None else None, "kategori": b.takma.temizle(kat, 80), "ci": b.takma.kod("CI", lok.lower()) if lok else None})
+        satirlar.append({"tur": tur, "yas_gun": round(yas / 24, 1) if yas is not None else None, "kategori": b.takma.temizle(kat, 80), "ci": b.takma.kod("CI", lok.lower(), lok) if lok else None})
     return {"musteri": b.musteri_kodu(c), "en_eski_acik_kayitlar": satirlar}
 
 
@@ -315,7 +315,7 @@ def devre_performansi(b: Baglam, g: dict) -> dict:
         son = b.db.execute(select(ReportCircuitData.year, ReportCircuitData.month, ReportCircuitData.summary).where(ReportCircuitData.ciname == ciname).order_by(ReportCircuitData.year.desc(), ReportCircuitData.month.desc()).limit(2)).all()
         for y, a, ozet in son:
             ozet = ozet or {}
-            satirlar.append({"ci": b.takma.kod("CI", ciname.lower()), "donem": f"{y}-{a:02d}", "erisilebilirlik": ozet.get("erisilebilirlik"),
+            satirlar.append({"ci": b.takma.kod("CI", ciname.lower(), ciname), "donem": f"{y}-{a:02d}", "erisilebilirlik": ozet.get("erisilebilirlik"),
                              "gecikme_ms": round(ozet["gecikme"] * 1000, 2) if ozet.get("gecikme") is not None else None,
                              "jitter_ms": round(ozet["jitter"] * 1000, 2) if ozet.get("jitter") is not None else None, "paket_kaybi": ozet.get("kayip"), "olcum_saati": ozet.get("saat")})  # fmt: skip
     return {"musteri": b.musteri_kodu(c), "devre_sayisi": len(devreler), "olcumler": satirlar}
@@ -360,19 +360,24 @@ def semalar() -> list[dict[str, Any]]:
     return [{"name": a.ad, "description": a.aciklama, "input_schema": a.sema} for a in ARACLAR.values()]
 
 
-def baglam_olustur(db: Session, user: Principal, mod: str) -> Baglam:
-    """Yeni analiz baglami: takma ad defteri + serbest metinde aranacak bilinen adlar (musteri ve kisi adlari)."""
+def takma_olustur(db: Session, mod: str) -> Takma:
+    """Yeni takma ad defteri: serbest metinde aranacak bilinen adlar (musteri ve kisi adlari) yuklenir. Ajan ve metin uretimi (onedesk.yz) kullanir."""
     takma = Takma(mod)
     if mod != "gercek":
         adlar: list[tuple[str, str, int | str]] = []
         for cid, ust, ad in db.execute(select(Customer.id, Customer.parent_id, Customer.name)):
             if ad:
                 adlar.append((ad, "Musteri", ust or cid))
-        for uid, gorunen, kullanici in db.execute(select(AppUser.id, AppUser.display_name, AppUser.username)):
+        for uid, gorunen in db.execute(select(AppUser.id, AppUser.display_name)):
             if gorunen:
                 adlar.append((gorunen, "TAM", uid))
         takma.bilinenler(adlar)
-    return Baglam(db=db, user=user, takma=takma)
+    return takma
+
+
+def baglam_olustur(db: Session, user: Principal, mod: str) -> Baglam:
+    """Yeni analiz baglami: takma ad defteri + salt okunur araclarin kullanacagi oturum ve kullanici."""
+    return Baglam(db=db, user=user, takma=takma_olustur(db, mod))
 
 
 def calistir(b: Baglam, ad: str, girdi: object) -> dict[str, Any]:

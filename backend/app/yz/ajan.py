@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Giray Sav. Tum haklari saklidir. TAM paneli - izinsiz kopyalanamaz, dagitilamaz.
 """TAM analiz ajani: arac cagirma dongusu. Model panel verisini salt okunur araclarla (araclar.py) kendisi sorgular, sonuclara bakip yeni
 sorular sorar, kanitiyla bulgu ve oneri yazar. Guvenlik ve sinirlar:
-  * en cok EN_COK_TUR dongu, EN_COK_ARAC arac cagrisi, ZAMAN_SINIRI saniye; sinir dolarsa model aracsiz son rapor yazmaya zorlanir
+  * en cok EN_COK_TUR dongu, EN_COK_ARAC arac cagrisi, TAMLIFE_YZ_AJAN_SURE saniye (varsayilan 900; yerel model yavas olabilir); sinir dolarsa model aracsiz son rapor yazmaya zorlanir
   * model yalniz tanimli araclari cagirabilir; arac hatasi modele 'is_error' olarak doner, dongu dusmez
   * yanittaki kodlar (Musteri-07) yerelde gercek adla degistirilir (takma.coz); modele gercek ad gitmez (veri modu takma)
   * iz: her arac cagrisi (arac, girdi, sonuc ozeti, sure) kaydedilir; kullanici ajanin neye baktigini gorur ve denetim izi tutulur
@@ -24,7 +24,6 @@ from app.yz import araclar, saglayici
 
 EN_COK_TUR = 12
 EN_COK_ARAC = 30
-ZAMAN_SINIRI = 240.0  # saniye (tum analiz)
 MAX_TOKEN = 4000
 SORU_SINIRI = 2000
 
@@ -78,6 +77,7 @@ def calistir(
     """Analizi calistirir. Donus: {yanit (gercek adlarla), iz, kullanim {girdi_token, cikti_token, tur, arac}, sure_sn, model, durdu}.
     mesaj: Messages API turu (testlerde sahte); ilerleme: her iz kaydinda cagrilir; iptal: True donerse Iptal yukselir."""
     t0 = time.monotonic()
+    sure_siniri = saglayici.ajan_suresi()
     mod = mod or saglayici.veri_modu()
     b = araclar.baglam_olustur(db, user, mod)
     kapsam = ""
@@ -105,11 +105,11 @@ def calistir(
     for tur in range(EN_COK_TUR + 1):
         if iptal is not None and iptal():
             raise Iptal
-        son_tur = tur == EN_COK_TUR or kullanim["arac"] >= EN_COK_ARAC or time.monotonic() - t0 > ZAMAN_SINIRI
+        son_tur = tur == EN_COK_TUR or kullanim["arac"] >= EN_COK_ARAC or time.monotonic() - t0 > sure_siniri
         if son_tur and not durdu:
             durdu = "sinir"
             mesajlar.append({"role": "user", "content": "Araç ve süre sınırına ulaşıldı. Eldeki verilerle nihai raporu şimdi yaz; eksikleri 'Eksik veri' başlığında belirt."})
-        r = mesaj(mesajlar=mesajlar, sistem=SISTEM, araclar=None if son_tur else araclar_tanim, max_tokens=MAX_TOKEN, zaman_asimi=max(30.0, ZAMAN_SINIRI - (time.monotonic() - t0)))
+        r = mesaj(mesajlar=mesajlar, sistem=SISTEM, araclar=None if son_tur else araclar_tanim, max_tokens=MAX_TOKEN, zaman_asimi=max(30.0, sure_siniri - (time.monotonic() - t0)))
         kullanim["tur"] += 1
         kullanim["girdi_token"] += int((r.get("usage") or {}).get("input_tokens") or 0)
         kullanim["cikti_token"] += int((r.get("usage") or {}).get("output_tokens") or 0)

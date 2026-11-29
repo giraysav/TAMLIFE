@@ -131,7 +131,7 @@ Ayarlar `backend/.env` dosyasındadır (**git dışı; asla commit etmeyin, GitH
 
 ```powershell
 cd E:\TAMLIFE\backend
-..\.venv\Scripts\python -m pytest            # ~35 sn, 191 test (tests/)
+..\.venv\Scripts\python -m pytest            # ~35 sn, 195 test (tests/)
 ..\.venv\Scripts\python -m pytest tests_v35  # ~6 dk, v3.5 paketi: 734 geçer, 111 gerekçeli atlanır
 
 cd E:\TAMLIFE\ekran-react
@@ -188,15 +188,22 @@ TAM doluluğu ve en az taşımalı dengeleme önerisi; `app/skor/kapasite.py`) v
 Müşteri kartındaki **✦ YZ ile analiz et** ve Müşteri Yönetimi sayfasındaki **✦ YZ ile portföy analizi** düğmeleri sağdan bir panel açar. Ajan panel verisini
 **salt okunur araçlarla** (`app/yz/araclar.py`: portföy, müşteri listesi/detayı, kayıt trendi, CI ve kategori kırılımı, açık kayıtlar, erken uyarı, ekip yükü, devre
 performansı) kendisi sorgular, adım adım düşünür (adımlar canlı görünür) ve Özet / Bulgular / Riskler / Öneriler / Eksik veri raporu yazar. Kullanıcı yalnız kendi
-görebildiği kartlarla çalışır; analiz arka planda koşar, geçmiş `yz_analiz` tablosundadır (migration 0037). **Modele müşteri, CI ve kişi adı gitmez** (takma ad:
-`Musteri-07`; yanıtta adlar yerelde geri konur; IP / e-posta / telefon her modda silinir). Mod: `TAMLIFE_YZ_VERI_MODU` = `takma` (varsayılan) | `gercek` | `sayi`.
+görebildiği kartlarla çalışır; analiz arka planda koşar, geçmiş `yz_analiz` tablosundadır (migration 0037).
 
-Açmak için `backend/.env` (anahtar koda / DB'ye yazılmaz; kişisel SAKA anahtarı canlıda kullanılmaz, panel için servis anahtarı alınır):
-`TAMLIFE_YZ_VERI_PAYLASIMI=izinli`, `TAMLIFE_YZ_SAKA_ADRES=https://aicoding.turkcell.com.tr`, `TAMLIFE_YZ_SAKA_ANAHTAR=...`, isteğe bağlı `TAMLIFE_YZ_SAKA_CA` (kurum
-kök sertifikası .pem) ve `TAMLIFE_YZ_AJAN_MODEL` (varsayılan claude-opus-5-5). Ayar eksikse düğme çalışmaz, panel eksikleri gösterir. Aynı araçlar **MCP sunucusu** olarak
-da açılır (SAKA'daki Claude Code panel verisini sorgulayabilir): çalışma dizini `E:\TAMLIFE\backend` iken
-`claude mcp add tamlife -- E:\TAMLIFE\.venv\Scripts\python.exe -m app.yz.mcp`.
-Mevcut tek seferlik YZ çağrıları (`app/onedesk/yz.py`: SLA özeti, Radar, RCA) ayrı kalır; sonra bu çekirdeğe bağlanacak.
+**YZ yerel çalışır: dış API ve anahtar yok, veri dışarı çıkmaz** (2026-11-29 kullanıcı kararı). Model, sunucuda (ya da yerel ağdaki bir makinede) çalışan bir
+uygulamadan (llama.cpp `llama-server`, Ollama, LM Studio, vLLM) OpenAI uyumlu uçla (`/v1/chat/completions`, araç çağırma) çağrılır (`app/yz/saglayici.py`).
+Adres bu makineyse adlar olduğu gibi gider (veri makineden çıkmaz); başka makineyse müşteri / CI / kişi adları kodlanır (`Musteri-07`, yanıtta yerelde
+geri konur). IP / e-posta / telefon her modda kodlanır. Mod: `TAMLIFE_YZ_VERI_MODU` = `gercek` | `takma` | `sayi` (varsayılan adrese göre).
+
+Açmak için `backend/.env`: `TAMLIFE_YZ_YEREL_ADRES=http://127.0.0.1:8088`, `TAMLIFE_YZ_YEREL_MODEL=qwen3.5-4b` (uygulamanın sunduğu model adı); isteğe bağlı
+`TAMLIFE_YZ_YEREL_ANAHTAR`, `TAMLIFE_YZ_YEREL_SURE` (bir model turu için azami sn, varsayılan 600), `TAMLIFE_YZ_AJAN_SURE` (bir analiz için, varsayılan 900).
+Ayar eksikse düğme çalışmaz, panel eksikleri gösterir. **Kurulu olan:** `E:\TAMLIFE\var\yz\` altında llama.cpp (`llama\`, b12843, CPU x64) ve
+`modeller\Qwen3.5-4B-Q4_K_M.gguf` (Apache-2.0, sağlama toplamı doğrulandı); `llama-server.exe -m <model> --host 127.0.0.1 --port 8088 -c 4096 --jinja -a qwen3.5-4b`.
+**Donanım uyarısı:** bu sanal makine işlemcinin AVX / AVX2 / AVX-512 komutlarını gizliyor (Hyper-V uyumluluk modu): llama.cpp yalnız SSE4.2 ile saniyede ~1 token
+üretiyor, kullanılamaz. Sanallaştırma yöneticisi `Set-VMProcessor -CompatibilityForMigrationEnabled $false` ile açmalı (VM kapalıyken) ya da model AVX2'li /
+GPU'lu başka bir makinede çalıştırılıp adres ona verilmeli. Aynı araçlar **MCP sunucusu** olarak da açılır (SAKA'daki Claude Code panel verisini sorgulayabilir):
+çalışma dizini `E:\TAMLIFE\backend` iken `claude mcp add tamlife -- E:\TAMLIFE\.venv\Scripts\python.exe -m app.yz.mcp`.
+Tek seferlik YZ çağrıları (`app/onedesk/yz.py`: SLA özeti, Radar, RCA, çeviri yedeği) da aynı yerel çekirdeği kullanır.
 
 
 Kapasite modelinde TAM'lar 8 saat çalışır ama SPOC'tur (mesai dışında aranabilir / eskalasyon yapılabilir; **nöbet sistemi yoktur**): kayıtlar açılış saatine göre mesai içi / akşam / hafta sonu

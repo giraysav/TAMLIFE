@@ -59,14 +59,14 @@ def test_portfoy_ariza_profili_hizmet_oneri_ve_skor(client, monkeypatch):
 def test_yz_kapaliyken_503_acikken_saklanir_musteri_adi_gitmez(client, monkeypatch):
     _kur(monkeypatch)
     hdr = login_ok(client)
-    for ad in ("TAMLIFE_YZ_SAGLAYICI", "TAMLIFE_YZ_VERI_PAYLASIMI", "ANTHROPIC_API_KEY"):
+    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL"):
         monkeypatch.delenv(ad, raising=False)
     assert client.post(f"{URL}/30000003/yz", headers=hdr).status_code == 503
     giden = {}
     from app.onedesk import yz
 
     monkeypatch.setattr(yz, "tamamla", lambda icerik, **k: giden.setdefault("istem", icerik) and "1) Durum: ornek")
-    monkeypatch.setattr(yz, "durum", lambda: {"hazir": True, "model": "ornek-model", "eksik": [], "saglayici": "anthropic"})
+    monkeypatch.setattr(yz, "durum", lambda: {"hazir": True, "model": "ornek-model", "eksik": [], "saglayici": "yerel"})
     r = client.post(f"{URL}/30000003/yz", headers=hdr)
     assert r.status_code == 200 and r.json()["data"]["metin"] == "1) Durum: ornek"
     assert "ORNEK LOJISTIK" not in giden["istem"] and "nw_li_cust" not in giden["istem"] and "Uzun (1–8 sa)" in giden["istem"]

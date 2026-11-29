@@ -66,9 +66,7 @@ def sifirla() -> None:
 
 def baslat(user: Principal, soru: str, musteri_id: int | None, alan: str, *, hedef: Any = None) -> str:
     """Yeni analiz isi acar; is kimligi doner. Hazir degilse 503; kullanicinin etkin isi varsa 409; panel doluysa 429. hedef: testler (is govdesi)."""
-    d = saglayici.durum()
-    if not d["hazir"]:
-        raise UygulamaHatasi(503, m("YZ ajanı kapalı: ", "The AI agent is disabled: ") + ", ".join(d["eksik"]) + m(" gerekli.", " required."))
+    saglayici.hazir_olmali()
     with _KILIT:
         _temizle()
         etkin = [i for i in _ISLER.values() if i.durum == "calisiyor"]

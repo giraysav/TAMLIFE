@@ -11,8 +11,8 @@
   var M = {
     tr: {
       baslik: "YZ Analiz Ajanı", musteriOdak: "Odak müşteri", portfoy: "Tüm portföy", kapat: "Kapat",
-      aciklama: "Ajan panel verisini kendisi sorgular, adım adım düşünür ve kanıta dayalı öneri üretir. Modele müşteri, CI ve kişi adları gitmez (takma adlı).",
-      hazirDegil: "YZ ajanı şu an kapalı", eksik: "Sunucuda şu ayarlar gerekli", model: "Model", mod: { takma: "Takma adlı", gercek: "Gerçek adlar", sayi: "Yalnız sayılar" },
+      aciklama: "Ajan panel verisini kendisi sorgular, adım adım düşünür ve kanıta dayalı öneri üretir. Model sizin altyapınızda çalışır; veri dışarıya (bulut API) gitmez.",
+      hazirDegil: "YZ ajanı şu an kapalı", eksik: "Sunucuda şu ayarlar gerekli", model: "Yerel model", mod: { takma: "Yerel ağ · takma adlı", gercek: "Bu sunucuda · gerçek adlar", sayi: "Yalnız sayılar" },
       soru: "Sorunuz", soruIpucu: "Ne öğrenmek istiyorsunuz? Örn. bu müşterinin risklerini derinlemesine analiz et ve öneri ver…",
       onerilenler: "Hızlı sorular", calistir: "Analizi başlat", iptal: "İptal et", yeni: "Yeni analiz",
       onMusteri: [
@@ -36,8 +36,8 @@
     },
     en: {
       baslik: "AI Analysis Agent", musteriOdak: "Focus customer", portfoy: "Whole portfolio", kapat: "Close",
-      aciklama: "The agent queries panel data itself, reasons step by step and produces evidence-based recommendations. Customer, CI and staff names are not sent to the model (pseudonymized).",
-      hazirDegil: "The AI agent is currently disabled", eksik: "These settings are needed on the server", model: "Model", mod: { takma: "Pseudonymized", gercek: "Real names", sayi: "Numbers only" },
+      aciklama: "The agent queries panel data itself, reasons step by step and produces evidence-based recommendations. The model runs on your own infrastructure; no data goes to an outside (cloud) API.",
+      hazirDegil: "The AI agent is currently disabled", eksik: "These settings are needed on the server", model: "Local model", mod: { takma: "Local network · pseudonymized", gercek: "This server · real names", sayi: "Numbers only" },
       soru: "Your question", soruIpucu: "What do you want to know? E.g. analyse this customer's risks in depth and give recommendations…",
       onerilenler: "Quick questions", calistir: "Start analysis", iptal: "Cancel", yeni: "New analysis",
       onMusteri: [
