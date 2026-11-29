@@ -46,6 +46,7 @@ TABLE_OWNER = {
     "customer_ci": "musteri",
     "customer_ci_flag": "musteri",
     "util_source_summary": "skor",
+    "yz_analiz": "yz",
     "report_cmdb": "rapor",
     "report_circuit": "rapor",
     "report_circuit_data": "rapor",
