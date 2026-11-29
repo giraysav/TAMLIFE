@@ -1,0 +1,280 @@
+/*! TAMLIFE (c) 2026 Giray Sav - Tum haklari saklidir. Izinsiz kopyalanamaz, dagitilamaz. */
+/* YZ Analiz Ajani paneli (2026-11-29): sagdan acilan cekmece. Kullanici bir soru yazar (musteri kartindan acilirsa o musteriye odakli, portfoy
+   sayfasindan acilirsa tum portfoy); ajan panel verisini salt okunur araclarla kendisi sorgular. Burada ajanin ADIMLARI canli gorunur
+   (dusunce, arac cagrisi, sonuc ozeti, sure), bitince kanita dayali rapor (Ozet / Bulgular / Riskler / Oneriler / Eksik veri) cizilir.
+   Modele gercek ad gitmez (takma adli); yanitta adlar yerelde geri konur. React'tan bagimsiz; sayfalar window.TamlifeYz.ac({musteriId, musteriAd, dil})
+   ile acar. Uclar: GET /api/v1/yz/durum, POST /api/v1/yz/analiz, GET|DELETE /api/v1/yz/analiz/{id}, GET /api/v1/yz/gecmis[/{id}]. */
+(function () {
+  "use strict";
+  var C = { navy: "#002855", metin: "#0f172a", ikincil: "#475569", soluk: "#94a3b8", cizgi: "#e2e8f0", zemin: "#f8fafc", yesil: "#047857", yesilZ: "#ecfdf5",
+    amber: "#b45309", amberZ: "#fffbeb", kirmizi: "#b91c1c", kirmiziZ: "#fef2f2", mavi: "#1d4ed8", maviZ: "#eff6ff", sari: "#ffc72c" };
+  var M = {
+    tr: {
+      baslik: "YZ Analiz Ajanı", musteriOdak: "Odak müşteri", portfoy: "Tüm portföy", kapat: "Kapat",
+      aciklama: "Ajan panel verisini kendisi sorgular, adım adım düşünür ve kanıta dayalı öneri üretir. Modele müşteri, CI ve kişi adları gitmez (takma adlı).",
+      hazirDegil: "YZ ajanı şu an kapalı", eksik: "Sunucuda şu ayarlar gerekli", model: "Model", mod: { takma: "Takma adlı", gercek: "Gerçek adlar", sayi: "Yalnız sayılar" },
+      soru: "Sorunuz", soruIpucu: "Ne öğrenmek istiyorsunuz? Örn. bu müşterinin risklerini derinlemesine analiz et ve öneri ver…",
+      onerilenler: "Hızlı sorular", calistir: "Analizi başlat", iptal: "İptal et", yeni: "Yeni analiz",
+      onMusteri: [
+        "Bu müşterinin risklerini derinlemesine analiz et; trend, CI yoğunlaşması ve açık kayıtları birlikte değerlendirip öncelikli öneriler ver.",
+        "Son aylardaki şikayet ve alarm trendini yorumla. Tekrarlayan bir arıza ya da kötüleşme var mı?",
+        "Bu ayki rapor için hangi konulara dikkat etmeliyim? Kanıtlarıyla yaz."
+      ],
+      onPortfoy: [
+        "Portföyde en riskli müşterileri bul, nedenleriyle öncelik sırasına koy ve ilk haftada yapılacakları öner.",
+        "Ekip yükünü değerlendir: kim aşırı yüklü, hangi müşteriler dengelenmeli?",
+        "Erken uyarıdaki müşterilerde ortak bir örüntü var mı?"
+      ],
+      calisiyor: "Ajan çalışıyor", adimlar: "Ajan adımları", dusunce: "Düşünce", arac: "Araç", gecen: function (s) { return s + " sn"; }, bekleniyor: "Ajan ilk adımı hazırlıyor…",
+      araclar: { portfoy_ozeti: "Portföy özeti", musteri_listesi: "Müşteri listesi", musteri_detayi: "Müşteri detayı", kayit_trendi: "Kayıt trendi", ci_kirilimi: "CI kırılımı",
+        kategori_dagilimi: "Kategori dağılımı", acik_kayitlar: "Açık kayıtlar", erken_uyari_listesi: "Erken uyarı listesi", ekip_yuku: "Ekip yükü", devre_performansi: "Devre performansı" },
+      rapor: "Analiz raporu", kopyala: "Metni kopyala", kopyalandi: "Kopyalandı", tamam: "Tamamlandı", hata: "Analiz tamamlanamadı", iptalEdildi: "Analiz iptal edildi",
+      kullanim: function (u, s) { return u.arac + " araç çağrısı · " + u.tur + " tur · " + (u.girdi_token + u.cikti_token).toLocaleString("tr-TR") + " token · " + s + " sn"; },
+      sinir: "Araç ya da süre sınırına ulaşıldı; rapor eldeki verilerle yazıldı.",
+      gecmis: "Geçmiş analizler", gecmisYok: "Henüz analiz yok.", ac: "Aç", yukleniyor: "Yükleniyor…", tekrar: "Tekrar dene",
+      uyari: "Bu analiz TAM'ın iç kullanımı içindir; müşteriye iletilecek metin değildir. Sayıları kaynak araçla birlikte kontrol edin."
+    },
+    en: {
+      baslik: "AI Analysis Agent", musteriOdak: "Focus customer", portfoy: "Whole portfolio", kapat: "Close",
+      aciklama: "The agent queries panel data itself, reasons step by step and produces evidence-based recommendations. Customer, CI and staff names are not sent to the model (pseudonymized).",
+      hazirDegil: "The AI agent is currently disabled", eksik: "These settings are needed on the server", model: "Model", mod: { takma: "Pseudonymized", gercek: "Real names", sayi: "Numbers only" },
+      soru: "Your question", soruIpucu: "What do you want to know? E.g. analyse this customer's risks in depth and give recommendations…",
+      onerilenler: "Quick questions", calistir: "Start analysis", iptal: "Cancel", yeni: "New analysis",
+      onMusteri: [
+        "Analyse this customer's risks in depth; weigh the trend, CI concentration and open records together and give prioritised recommendations.",
+        "Interpret the recent complaint and alarm trend. Is there a recurring fault or a deterioration?",
+        "What should I pay attention to for this month's report? Give evidence."
+      ],
+      onPortfoy: [
+        "Find the riskiest customers in the portfolio, rank them with reasons and suggest what to do in the first week.",
+        "Assess the team load: who is overloaded and which customers should be rebalanced?",
+        "Is there a common pattern among the early-warning customers?"
+      ],
+      calisiyor: "Agent is working", adimlar: "Agent steps", dusunce: "Thought", arac: "Tool", gecen: function (s) { return s + " s"; }, bekleniyor: "The agent is preparing its first step…",
+      araclar: { portfoy_ozeti: "Portfolio summary", musteri_listesi: "Customer list", musteri_detayi: "Customer detail", kayit_trendi: "Record trend", ci_kirilimi: "CI breakdown",
+        kategori_dagilimi: "Category breakdown", acik_kayitlar: "Open records", erken_uyari_listesi: "Early-warning list", ekip_yuku: "Team load", devre_performansi: "Circuit performance" },
+      rapor: "Analysis report", kopyala: "Copy text", kopyalandi: "Copied", tamam: "Completed", hata: "The analysis could not be completed", iptalEdildi: "Analysis cancelled",
+      kullanim: function (u, s) { return u.arac + " tool calls · " + u.tur + " rounds · " + (u.girdi_token + u.cikti_token).toLocaleString("en-US") + " tokens · " + s + " s"; },
+      sinir: "The tool or time limit was reached; the report was written with the data at hand.",
+      gecmis: "Past analyses", gecmisYok: "No analyses yet.", ac: "Open", yukleniyor: "Loading…", tekrar: "Retry",
+      uyari: "This analysis is for the TAM's internal use; it is not text to send to the customer. Check the numbers against the source tool."
+    }
+  };
+  var durum = null;
+
+  function el(etiket, stil, metin) { var e = document.createElement(etiket); if (stil) e.style.cssText = stil; if (metin != null) e.textContent = metin; return e; }
+  function csrf() { try { var m = document.cookie.match(/(?:^|;\s*)tamlife_csrf=([^;]+)/); return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; } }
+  function istek(yontem, url, govde) {
+    var h = { Accept: "application/json" };
+    if (yontem !== "GET") h["X-CSRF-Token"] = csrf();
+    if (govde !== undefined) h["Content-Type"] = "application/json";
+    return fetch(url, { method: yontem, credentials: "same-origin", headers: h, body: govde === undefined ? undefined : JSON.stringify(govde) }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) {
+          var d = j && j.detail, msg = (d && (d.mesaj || (typeof d === "string" ? d : null))) || (j && (j.mesaj || (j.error && j.error.message))) || ("HTTP " + r.status);
+          var e = new Error(msg); e.kod = r.status; throw e;
+        }
+        return j && j.data !== undefined ? j.data : j;
+      });
+    });
+  }
+  var DUGME = "display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 16px;border-radius:8px;border:1px solid " + C.navy + ";background:" + C.navy + ";color:#fff;font-size:13px;font-weight:800;cursor:pointer";
+  var DUGME2 = "display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:8px;border:1px solid " + C.cizgi + ";background:#fff;color:" + C.navy + ";font-size:12px;font-weight:800;cursor:pointer";
+  function rozet(renk, zemin, metin) { return el("span", "display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;color:" + renk + ";background:" + zemin + ";border:1px solid " + renk + "33", metin); }
+
+  // --- hafif markdown (basliklar, madde imleri, kalin, kod); innerHTML kullanilmaz ----------------------------------------------------------
+  function satirIci(ust, metin) {
+    var parca = metin.split(/(\*\*[^*]+\*\*|`[^`]+`)/);
+    parca.forEach(function (p) {
+      if (!p) return;
+      if (p.indexOf("**") === 0 && p.length > 4) ust.appendChild(el("strong", "font-weight:800;color:" + C.navy, p.slice(2, -2)));
+      else if (p.charAt(0) === "`" && p.length > 2) ust.appendChild(el("code", "font-family:ui-monospace,Consolas,monospace;font-size:12px;background:" + C.zemin + ";border:1px solid " + C.cizgi + ";border-radius:4px;padding:0 4px", p.slice(1, -1)));
+      else ust.appendChild(document.createTextNode(p));
+    });
+  }
+  function markdown(metin) {
+    var kok = el("div", "display:grid;gap:6px;font-size:14px;line-height:1.6;color:" + C.metin), liste = null;
+    String(metin || "").split("\n").forEach(function (ham) {
+      var s = ham.replace(/\s+$/, ""), mt;
+      if (!s.trim()) { liste = null; return; }
+      if ((mt = /^(#{1,4})\s+(.*)$/.exec(s))) {
+        liste = null;
+        kok.appendChild(el("h3", "margin:10px 0 0;padding-top:8px;border-top:1px solid " + C.cizgi + ";font-size:" + (mt[1].length === 1 ? "17px" : "15px") + ";font-weight:900;color:" + C.navy, mt[2]));
+      } else if ((mt = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(s))) {
+        if (!liste) { liste = el("ul", "margin:0;padding-left:20px;display:grid;gap:4px"); kok.appendChild(liste); }
+        var li = el("li", ""); satirIci(li, mt[1]); liste.appendChild(li);
+      } else {
+        liste = null;
+        var p = el("p", "margin:0"); satirIci(p, s); kok.appendChild(p);
+      }
+    });
+    return kok;
+  }
+
+  // --- cekmece ---------------------------------------------------------------------------------------------------------------------------
+  var acik = null;
+  function kapat() { if (acik) { acik.kapat(); acik = null; } }
+
+  function ac(secenek) {
+    kapat();
+    var dil = secenek && secenek.dil === "en" ? "en" : "tr", m = M[dil];
+    var musteriId = secenek && secenek.musteriId != null ? secenek.musteriId : null, musteriAd = (secenek && secenek.musteriAd) || "";
+    var d = { is: null, kapandi: false, zamanlayici: null, izSayisi: 0, iz: [], sonuc: null, gecmis: null, hata: "", yaziliSoru: "" };
+
+    var perde = el("div", "position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.45);display:flex;justify-content:flex-end");
+    var panel = el("aside", "width:min(760px,100vw);height:100%;background:#fff;box-shadow:-12px 0 32px rgba(0,0,0,.25);display:flex;flex-direction:column;font-family:inherit");
+    panel.setAttribute("role", "dialog"); panel.setAttribute("aria-modal", "true"); panel.setAttribute("aria-label", m.baslik);
+    var ust = el("div", "display:flex;align-items:flex-start;gap:12px;padding:16px 18px;background:" + C.navy + ";color:#fff");
+    var baslikKutu = el("div", "flex:1;min-width:0");
+    baslikKutu.appendChild(el("div", "font-size:17px;font-weight:900", m.baslik));
+    baslikKutu.appendChild(el("div", "margin-top:2px;font-size:12px;font-weight:700;color:#cbd5e1", (musteriId != null ? m.musteriOdak + ": " + (musteriAd || "#" + musteriId) : m.portfoy)));
+    var kb = el("button", "border:0;background:transparent;color:#fff;font-size:26px;line-height:1;cursor:pointer;padding:0 4px", "×"); kb.type = "button"; kb.setAttribute("aria-label", m.kapat); kb.onclick = kapat;
+    ust.appendChild(baslikKutu); ust.appendChild(kb); panel.appendChild(ust);
+    var govde = el("div", "flex:1;overflow:auto;padding:16px 18px;display:grid;gap:14px;align-content:start");
+    panel.appendChild(govde); perde.appendChild(panel);
+    perde.addEventListener("click", function (e) { if (e.target === perde) kapat(); });
+    function tus(e) { if (e.key === "Escape") kapat(); }
+    document.addEventListener("keydown", tus);
+    var oncekiKaydirma = document.body.style.overflow; document.body.style.overflow = "hidden";
+    document.body.appendChild(perde);
+
+    function durdur() { if (d.zamanlayici) { clearTimeout(d.zamanlayici); d.zamanlayici = null; } }
+    acik = { kapat: function () { d.kapandi = true; durdur(); document.removeEventListener("keydown", tus); document.body.style.overflow = oncekiKaydirma; if (perde.parentNode) perde.parentNode.removeChild(perde); } };
+
+    function durumKarti() {
+      var k = el("div", "border:1px solid " + C.cizgi + ";border-radius:10px;padding:10px 12px;display:grid;gap:6px;background:" + C.zemin);
+      k.appendChild(el("p", "margin:0;font-size:13px;line-height:1.5;color:" + C.ikincil, m.aciklama));
+      if (durum && durum.hazir) {
+        var s = el("div", "display:flex;flex-wrap:wrap;gap:6px;align-items:center");
+        s.appendChild(rozet(C.yesil, C.yesilZ, m.model + ": " + durum.model)); s.appendChild(rozet(C.navy, "#fff7d6", m.mod[durum.mod] || durum.mod)); k.appendChild(s);
+      } else if (durum) {
+        var u = el("div", "padding:8px 10px;border-radius:8px;background:" + C.amberZ + ";border:1px solid " + C.amber + "44;color:" + C.amber + ";font-size:12px;font-weight:700;line-height:1.5");
+        u.textContent = m.hazirDegil + ". " + m.eksik + ": " + (durum.eksik || []).join(", ");
+        k.appendChild(u);
+      }
+      return k;
+    }
+    function soruFormu() {
+      var f = el("div", "display:grid;gap:10px");
+      var ta = el("textarea", "width:100%;box-sizing:border-box;min-height:96px;padding:10px 12px;border:1px solid " + C.cizgi + ";border-radius:10px;font:inherit;font-size:14px;line-height:1.5;color:" + C.metin + ";resize:vertical");
+      ta.placeholder = m.soruIpucu; ta.value = d.yaziliSoru; ta.setAttribute("aria-label", m.soru); ta.maxLength = 2000;
+      ta.addEventListener("input", function () { d.yaziliSoru = ta.value; });
+      f.appendChild(el("label", "font-size:12px;font-weight:800;color:" + C.ikincil, m.soru)); f.appendChild(ta);
+      var oneri = el("div", "display:grid;gap:6px");
+      oneri.appendChild(el("div", "font-size:11px;font-weight:800;color:" + C.soluk + ";text-transform:uppercase", m.onerilenler));
+      (musteriId != null ? m.onMusteri : m.onPortfoy).forEach(function (q) {
+        var b = el("button", "text-align:left;padding:8px 10px;border:1px solid " + C.cizgi + ";border-radius:8px;background:#fff;color:" + C.navy + ";font-size:12.5px;font-weight:700;cursor:pointer;line-height:1.4", q);
+        b.type = "button"; b.onclick = function () { ta.value = q; d.yaziliSoru = q; ta.focus(); }; oneri.appendChild(b);
+      });
+      f.appendChild(oneri);
+      var calistir = el("button", DUGME + ";justify-self:start", m.calistir); calistir.type = "button";
+      calistir.disabled = !(durum && durum.hazir); if (calistir.disabled) calistir.style.opacity = ".5";
+      calistir.onclick = function () {
+        var q = (d.yaziliSoru || "").trim();
+        if (q.length < 5) { ta.focus(); return; }
+        d.hata = ""; calistir.disabled = true;
+        istek("POST", "/api/v1/yz/analiz", { soru: q, musteri_id: musteriId }).then(function (r) {
+          d.is = r.id; d.iz = []; d.izSayisi = 0; d.sonuc = null; d.basladi = Date.now(); ciz(); yokla();
+        }).catch(function (e) { d.hata = e.message; ciz(); });
+      };
+      f.appendChild(calistir);
+      if (d.hata) f.appendChild(el("div", "padding:8px 10px;border-radius:8px;background:" + C.kirmiziZ + ";color:" + C.kirmizi + ";font-size:13px;font-weight:700", d.hata));
+      return f;
+    }
+    function izKarti(i) {
+      var satir = el("div", "display:flex;gap:8px;align-items:flex-start;padding:6px 0;border-bottom:1px solid " + C.zemin + ";font-size:12.5px;line-height:1.45");
+      if (i.tur === "dusunce") {
+        satir.appendChild(rozet(C.mavi, C.maviZ, m.dusunce));
+        satir.appendChild(el("span", "flex:1;color:" + C.ikincil + ";font-style:italic", i.metin));
+      } else {
+        satir.appendChild(rozet(i.hata ? C.kirmizi : C.navy, i.hata ? C.kirmiziZ : "#fff7d6", m.araclar[i.arac] || i.arac));
+        var ic = el("span", "flex:1;color:" + C.ikincil + ";word-break:break-word", (i.girdi && i.girdi !== "{}" ? i.girdi + " → " : "") + i.sonuc);
+        satir.appendChild(ic); satir.appendChild(el("span", "color:" + C.soluk + ";font-family:ui-monospace,Consolas,monospace;font-size:11px", i.ms + " ms"));
+      }
+      return satir;
+    }
+    function izBolumu(bos) {
+      var k = el("div", "border:1px solid " + C.cizgi + ";border-radius:10px;padding:10px 12px");
+      k.appendChild(el("div", "font-size:12px;font-weight:900;color:" + C.navy + ";margin-bottom:4px", m.adimlar + " (" + d.iz.length + ")"));
+      if (!d.iz.length) k.appendChild(el("div", "font-size:12.5px;color:" + C.soluk, m.bekleniyor));
+      d.iz.forEach(function (i) { k.appendChild(izKarti(i)); });
+      return k;
+    }
+    function raporBolumu(s) {
+      var k = el("div", "display:grid;gap:10px");
+      var ust2 = el("div", "display:flex;flex-wrap:wrap;align-items:center;gap:8px");
+      ust2.appendChild(el("h2", "margin:0;font-size:15px;font-weight:900;color:" + C.navy, m.rapor));
+      ust2.appendChild(s.durum === "tamam" ? rozet(C.yesil, C.yesilZ, m.tamam) : s.durum === "iptal" ? rozet(C.amber, C.amberZ, m.iptalEdildi) : rozet(C.kirmizi, C.kirmiziZ, m.hata));
+      if (s.yanit) {
+        var kb2 = el("button", DUGME2 + ";margin-left:auto", m.kopyala); kb2.type = "button";
+        kb2.onclick = function () { try { navigator.clipboard.writeText(s.yanit).then(function () { kb2.textContent = m.kopyalandi; }); } catch (e) { /* pano yok */ } };
+        ust2.appendChild(kb2);
+      }
+      k.appendChild(ust2);
+      if (s.yanit) { var kutu = el("div", "border:1px solid " + C.cizgi + ";border-radius:10px;padding:14px 16px;background:#fff"); kutu.appendChild(markdown(s.yanit)); k.appendChild(kutu); }
+      else if (s.hata) k.appendChild(el("div", "padding:10px 12px;border-radius:8px;background:" + C.kirmiziZ + ";color:" + C.kirmizi + ";font-size:13px;font-weight:700", s.hata));
+      var u = s.kullanim || {};
+      if (u.arac != null) k.appendChild(el("div", "font-size:11.5px;font-weight:700;color:" + C.soluk, m.kullanim(u, s.gecen_sn != null ? s.gecen_sn : s.sure_sn) + (u.durdu === "sinir" ? " · " + m.sinir : "")));
+      k.appendChild(el("div", "font-size:11.5px;font-weight:700;color:" + C.soluk, m.uyari));
+      return k;
+    }
+    function gecmisBolumu() {
+      var k = el("details", "border:1px solid " + C.cizgi + ";border-radius:10px;padding:10px 12px");
+      k.appendChild(el("summary", "cursor:pointer;font-size:13px;font-weight:900;color:" + C.navy, m.gecmis));
+      var ic = el("div", "display:grid;gap:4px;margin-top:8px");
+      k.addEventListener("toggle", function () {
+        if (!k.open || d.gecmis) return;
+        ic.textContent = m.yukleniyor;
+        istek("GET", "/api/v1/yz/gecmis?adet=15").then(function (r) {
+          d.gecmis = r.analizler; ic.textContent = "";
+          if (!d.gecmis.length) ic.appendChild(el("div", "font-size:12.5px;color:" + C.soluk, m.gecmisYok));
+          d.gecmis.forEach(function (a) {
+            var s = el("div", "display:flex;gap:8px;align-items:center;font-size:12.5px;padding:4px 0;border-bottom:1px solid " + C.zemin);
+            s.appendChild(el("span", "flex:1;color:" + C.ikincil + ";overflow:hidden;text-overflow:ellipsis;white-space:nowrap", a.soru));
+            s.appendChild(rozet(a.durum === "tamam" ? C.yesil : C.amber, a.durum === "tamam" ? C.yesilZ : C.amberZ, a.durum));
+            var b = el("button", DUGME2, m.ac); b.type = "button";
+            b.onclick = function () { istek("GET", "/api/v1/yz/gecmis/" + a.id).then(function (g) { d.iz = g.iz || []; d.sonuc = { durum: g.durum, yanit: g.yanit, hata: g.durum === "tamam" ? "" : g.yanit, kullanim: g.kullanim, sure_sn: g.sure_sn }; d.is = null; ciz(); }); };
+            s.appendChild(b); ic.appendChild(s);
+          });
+        }).catch(function (e) { ic.textContent = e.message; });
+      });
+      k.appendChild(ic);
+      return k;
+    }
+    function ciz() {
+      govde.textContent = "";
+      govde.appendChild(durumKarti());
+      var calisiyor = d.is && !d.sonuc;
+      if (calisiyor) {
+        var ust3 = el("div", "display:flex;align-items:center;gap:10px");
+        ust3.appendChild(rozet(C.mavi, C.maviZ, m.calisiyor + "…"));
+        var sure = el("span", "font-size:12px;font-weight:700;color:" + C.soluk, m.gecen(Math.round((Date.now() - d.basladi) / 1000)));
+        ust3.appendChild(sure);
+        var ib = el("button", DUGME2 + ";margin-left:auto", m.iptal); ib.type = "button";
+        ib.onclick = function () { istek("DELETE", "/api/v1/yz/analiz/" + d.is).catch(function () {}); };
+        ust3.appendChild(ib); govde.appendChild(ust3);
+        govde.appendChild(izBolumu());
+      } else if (d.sonuc) {
+        govde.appendChild(raporBolumu(d.sonuc));
+        if (d.iz.length) { var det = el("details", "border:1px solid " + C.cizgi + ";border-radius:10px;padding:10px 12px"); det.appendChild(el("summary", "cursor:pointer;font-size:13px;font-weight:900;color:" + C.navy, m.adimlar + " (" + d.iz.length + ")")); d.iz.forEach(function (i) { det.appendChild(izKarti(i)); }); govde.appendChild(det); }
+        var yeni = el("button", DUGME2 + ";justify-self:start", m.yeni); yeni.type = "button";
+        yeni.onclick = function () { d.is = null; d.sonuc = null; d.iz = []; d.yaziliSoru = ""; ciz(); }; govde.appendChild(yeni);
+      } else {
+        govde.appendChild(soruFormu());
+        govde.appendChild(gecmisBolumu());
+      }
+    }
+    function yokla() {
+      if (d.kapandi || !d.is) return;
+      istek("GET", "/api/v1/yz/analiz/" + d.is + "?ilk=" + d.izSayisi).then(function (r) {
+        if (d.kapandi) return;
+        r.iz.forEach(function (i) { d.iz.push(i); }); d.izSayisi = r.iz_sayisi;
+        if (r.durum === "calisiyor") { ciz(); d.zamanlayici = setTimeout(yokla, 1200); }
+        else { d.sonuc = r; d.sonuc.hata = r.hata; ciz(); }
+      }).catch(function (e) { if (!d.kapandi) { d.sonuc = { durum: "hata", yanit: "", hata: e.message, kullanim: {} }; ciz(); } });
+    }
+    ciz();
+    istek("GET", "/api/v1/yz/durum").then(function (r) { durum = r; if (!d.kapandi && !d.is && !d.sonuc) ciz(); }).catch(function (e) { d.hata = e.message; if (!d.kapandi) ciz(); });
+  }
+  window.TamlifeYz = { ac: ac, kapat: kapat };
+})();

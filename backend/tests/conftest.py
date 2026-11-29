@@ -45,7 +45,7 @@ from app.kullanicilar import parola_ozeti  # noqa: E402
 from app.main import create_app  # noqa: E402
 from app.models import (  # noqa: E402
     AppSetting, AppUser, AuditEvent, Base, Customer, CustomerCi, CustomerCiFlag, OnedeskRecord, ReportCircuit, ReportCircuitData, ReportCmdb,
-    ScoringExclusion, UrunTutarOzet, UserNotification, UtilSourceSummary,
+    ScoringExclusion, UrunTutarOzet, UserNotification, UtilSourceSummary, YzAnaliz,
 )
 from app.musteri import erken_uyari  # noqa: E402
 from app.ortak import simdi  # noqa: E402
@@ -77,7 +77,7 @@ def _temiz() -> Iterator[None]:
     musteri_alani._alan.set(musteri_alani.TUMU)  # Customer silmesi alana suzulmesin (Toptan kartlari da silinsin)
     try:
         with oturum() as db:
-            for tablo in (UserNotification, ReportCircuitData, ReportCircuit, ReportCmdb, CustomerCi, CustomerCiFlag, UrunTutarOzet, UtilSourceSummary, ScoringExclusion, AppSetting, OnedeskRecord, AuditEvent, Customer, AppUser):
+            for tablo in (UserNotification, ReportCircuitData, ReportCircuit, ReportCmdb, CustomerCi, CustomerCiFlag, UrunTutarOzet, UtilSourceSummary, ScoringExclusion, YzAnaliz, AppSetting, OnedeskRecord, AuditEvent, Customer, AppUser):
                 db.execute(delete(tablo))
             db.commit()
     finally:

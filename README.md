@@ -131,7 +131,7 @@ Ayarlar `backend/.env` dosyasındadır (**git dışı; asla commit etmeyin, GitH
 
 ```powershell
 cd E:\TAMLIFE\backend
-..\.venv\Scripts\python -m pytest            # ~30 sn, 162 test (tests/)
+..\.venv\Scripts\python -m pytest            # ~35 sn, 191 test (tests/)
 ..\.venv\Scripts\python -m pytest tests_v35  # ~6 dk, v3.5 paketi: 734 geçer, 111 gerekçeli atlanır
 
 cd E:\TAMLIFE\ekran-react
@@ -183,6 +183,22 @@ görseller) `public/` altındadır; derleme onları `dist/`'e aynen kopyalar.
 Utilizasyon > **Excel Modeli** ve **Kapasite Modeli** sekmeleri (2026-11-28, DEMO): `util-model.js` ekranları çizer; uçlar `GET /api/v1/skor/model` (canlı veriyle
 TAM doluluğu ve en az taşımalı dengeleme önerisi; `app/skor/kapasite.py`) ve `PUT /api/v1/skor/model/excel` (atama Excel'i bellekte okunur, panelle karşılaştırılır;
 `app/skor/excel_atama.py`). İkisi de **hiçbir şey kaydetmez**; varsayılan saatler ölçülmemiş planlama varsayımlarıdır, ekranda denenir.
+
+### YZ Analiz Ajanı (2026-11-29)
+Müşteri kartındaki **✦ YZ ile analiz et** ve Müşteri Yönetimi sayfasındaki **✦ YZ ile portföy analizi** düğmeleri sağdan bir panel açar. Ajan panel verisini
+**salt okunur araçlarla** (`app/yz/araclar.py`: portföy, müşteri listesi/detayı, kayıt trendi, CI ve kategori kırılımı, açık kayıtlar, erken uyarı, ekip yükü, devre
+performansı) kendisi sorgular, adım adım düşünür (adımlar canlı görünür) ve Özet / Bulgular / Riskler / Öneriler / Eksik veri raporu yazar. Kullanıcı yalnız kendi
+görebildiği kartlarla çalışır; analiz arka planda koşar, geçmiş `yz_analiz` tablosundadır (migration 0037). **Modele müşteri, CI ve kişi adı gitmez** (takma ad:
+`Musteri-07`; yanıtta adlar yerelde geri konur; IP / e-posta / telefon her modda silinir). Mod: `TAMLIFE_YZ_VERI_MODU` = `takma` (varsayılan) | `gercek` | `sayi`.
+
+Açmak için `backend/.env` (anahtar koda / DB'ye yazılmaz; kişisel SAKA anahtarı canlıda kullanılmaz, panel için servis anahtarı alınır):
+`TAMLIFE_YZ_VERI_PAYLASIMI=izinli`, `TAMLIFE_YZ_SAKA_ADRES=https://aicoding.turkcell.com.tr`, `TAMLIFE_YZ_SAKA_ANAHTAR=...`, isteğe bağlı `TAMLIFE_YZ_SAKA_CA` (kurum
+kök sertifikası .pem) ve `TAMLIFE_YZ_AJAN_MODEL` (varsayılan claude-opus-5-5). Ayar eksikse düğme çalışmaz, panel eksikleri gösterir. Aynı araçlar **MCP sunucusu** olarak
+da açılır (SAKA'daki Claude Code panel verisini sorgulayabilir): çalışma dizini `E:\TAMLIFE\backend` iken
+`claude mcp add tamlife -- E:\TAMLIFE\.venv\Scripts\python.exe -m app.yz.mcp`.
+Mevcut tek seferlik YZ çağrıları (`app/onedesk/yz.py`: SLA özeti, Radar, RCA) ayrı kalır; sonra bu çekirdeğe bağlanacak.
+
+
 Kapasite modelinde TAM'lar 8 saat çalışır ama SPOC'tur (mesai dışında aranabilir / eskalasyon yapılabilir; **nöbet sistemi yoktur**): kayıtlar açılış saatine göre mesai içi / akşam / hafta sonu
 sayılır, mesai dışı yük bir **eskalasyon kural setiyle** (şikayet, talep, alarm, doğrudan arama beklentisi) hesaplanır.
 

@@ -577,6 +577,27 @@ class DemandLog(Base):
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class YzAnaliz(Base):
+    """TAM analiz ajaninin biten analizleri (2026-11-29): kim, hangi soru / musteri, yanit (gercek adlarla; kullanici kendi ekraninda gorur),
+    ajanin izi (hangi arac ne sordu) ve kullanim. Modele giden takma adli metin SAKLANMAZ. musteri_id yalniz anma icindir (FK yok: kart silinince
+    gecmis kalir). Bkz. app/yz."""
+
+    __tablename__ = "yz_analiz"
+    __table_args__ = (Index("ix_yz_analiz_kullanici", "username", "created_at"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(120))
+    customer_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    question: Mapped[str] = mapped_column(Text, default="")
+    answer: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(20), default="tamam")  # tamam | hata | iptal
+    trace: Mapped[list] = mapped_column(JSON, default=list)
+    usage: Mapped[dict] = mapped_column(JSON, default=dict)
+    model: Mapped[str] = mapped_column(String(100), default="")
+    mode: Mapped[str] = mapped_column(String(10), default="takma")
+    duration_s: Mapped[float] = mapped_column(Float, default=0.0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class UserNotification(Base):
     """Kisiye ozel panel bildirimi (2026-10-31: talep durumu degisince talep sahibine). Ust cubuk zilinde gorunur; okununca read_at dolar."""
 
