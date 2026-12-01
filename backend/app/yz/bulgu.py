@@ -46,6 +46,7 @@ KAPANMA_TABAN_SAAT = 1.0  # onceki ortalama bunun altindaysa oran anlamsiz
 CI_PAY = 0.40  # tek CI payi: tekrarlayan ariza gostergesi
 CI_PAY_YUKSEK = 0.60
 CI_EN_AZ = 10
+CI_FARKLI_EN_AZ = 3  # 'yogunlasma' bir karsilastirma ister: 1-2 CI'li musteride tek CI'nin payi zaten >= %50'dir (kendi tek devresinin alarmlari), bulgu bos olurdu
 KATEGORI_PAY = 0.40
 MESAI_DISI = {"alarm": 0.65, "sikayet": 0.40, "talep": 0.40}  # alarmlar dogasi geregi gece de gelir: portfoy ortalamasi ~%65 (alarm), ~%29 (sikayet)
 MESAI_DISI_EN_AZ = 15
@@ -56,6 +57,9 @@ MESAI_DISI_EN_AZ = 15
 ACIK_ESIK = {"sikayet": ((14.0, "yuksek"), (7.0, "orta")), "talep": ((60.0, "orta"), (14.0, "dusuk"))}
 ALARM_BIRIKIM = ((100, 30.0, "orta"), (10, 30.0, "dusuk"))  # (en az acik alarm sayisi, en eski alarm yasi gun, seviye): 581 acik alarmi olan ile 1 alarmi olan ayni degil
 ACIK_ALARM_EN_AZ = 10  # portfoy sirasi bulgusu icin en az bu kadar acik alarm (hepsi 0 iken "2. sirada" demek anlamsiz)
+PORTFOY_EN_AZ = 20  # 'ilk 5' siralamalari ve 'ilk 5'te toplanma' ancak bu kadar musterilik portfoyde anlamli (3 musterilik portfoyde herkes ilk 5'te, ilk 5 payi hep %100)
+DEVRE_BULGU_EN_COK = 3  # musteri basina en cok bu kadar devre bulgusu gosterilir (kalani 'eksik veri'de sayilir)
+UYARI_ADI = {"kritik": "kritik", "yuksek": "yüksek", "izle": "izleme", "normal": "normal"}  # erken uyari seviyesi: ham kod degil okunur ad
 ERISIM_ORTA = 0.999
 ERISIM_YUKSEK = 0.995
 KAYIP_ORTA = 0.01  # erken uyari ile ayni: paket kaybi %1 ustu (musteri/erken_uyari.py KAYIP_ESIGI)
@@ -164,7 +168,7 @@ def trend_kurali(tur: str, donemler: list[dict], bugun: date) -> list[Bulgu]:
         if agirlikli >= MESAI_DISI[tur]:
             sonuc.append(Bulgu(
                 "dusuk", f"{ad.capitalize()} kayıtlarının çoğu mesai dışı",
-                f"Son {len(oranlar)} dönemde {ad} kayıtlarının %{_s(agirlikli * 100, 0)}'i mesai dışında açılmış.", "kayit_trendi",
+                f"Son {len(oranlar)} dönemde {ad} kayıtlarının %{_s(agirlikli * 100, 0)} kadarı mesai dışında açılmış.", "kayit_trendi",
                 "Mesai dışı yoğunluk 7/24 erişilebilirlik ve eskalasyon yükünü artırır.", "Mesai dışı kayıtların hangi CI / saat aralığında toplandığına bakın; planlı çalışma ya da otomasyon fırsatı arayın.",
                 "Mesai dışı oranın düşmesi.",
             ))  # fmt: skip
@@ -172,9 +176,11 @@ def trend_kurali(tur: str, donemler: list[dict], bugun: date) -> list[Bulgu]:
 
 
 def ci_kurali(ci: dict, tur: str = "alarm") -> list[Bulgu]:
-    satirlar = ci.get("ci") or []
+    """Tek CI'da yogunlasma. Konumu bos kayitlar ('—') CI sayilmaz; CI_FARKLI_EN_AZ'dan az CI'li musteride yogunlasma aranmaz (bkz. sabitin aciklamasi)."""
+    satirlar = [s for s in (ci.get("ci") or []) if s.get("ci") != "—"]
     toplam = ci.get("toplam_kayit", 0)
-    if not satirlar or toplam < CI_EN_AZ:
+    farkli = ci.get("farkli_ci", len(satirlar))
+    if not satirlar or toplam < CI_EN_AZ or farkli < CI_FARKLI_EN_AZ:
         return []
     ilk = satirlar[0]
     sonuc = []
@@ -182,13 +188,13 @@ def ci_kurali(ci: dict, tur: str = "alarm") -> list[Bulgu]:
         sure = f"; ortalama kapanma {_s(ilk['ort_kapanma_saat'])} saat" if ilk.get("ort_kapanma_saat") is not None else ""
         sonuc.append(Bulgu(
             "yuksek" if ilk["pay"] >= CI_PAY_YUKSEK else "orta", "Tek CI'da yoğunlaşma (tekrarlayan arıza)",
-            f"{KAYIT_ADI[tur].capitalize()} kayıtlarının %{_s(ilk['pay'] * 100, 0)}'i tek CI'dan ({ilk['ci']}; {ilk['adet']}/{toplam} kayıt, {ci.get('farkli_ci', '?')} farklı CI içinde){sure}.",
+            f"{KAYIT_ADI[tur].capitalize()} kayıtlarının %{_s(ilk['pay'] * 100, 0)} kadarı tek CI'dan geliyor ({ilk['ci']}; {ilk['adet']}/{toplam} kayıt, {farkli} farklı CI içinde){sure}.",
             "ci_kirilimi", "Aynı CI'daki tekrar eden arızalar kalıcı çözülmemiş bir sorunu ve SLA ihlali riskini gösterir.",
             f"{ilk['ci']} için kök neden incelemesi ve kalıcı çözüm talebi açın (hat/cihaz yedekliliği, saha müdahalesi).", f"{ilk['ci']} kayıt sayısının düşmesi.",
         ))  # fmt: skip
-    elif len(satirlar) >= 3 and sum(s["pay"] for s in satirlar[:3]) >= 0.8 and ci.get("farkli_ci", 0) >= 5:
+    elif len(satirlar) >= 3 and sum(s["pay"] for s in satirlar[:3]) >= 0.8 and farkli >= 5:
         sonuc.append(Bulgu(
-            "orta", "Kayıtlar birkaç CI'da toplanıyor", f"İlk 3 CI toplam kaydın %{_s(sum(s['pay'] for s in satirlar[:3]) * 100, 0)}'ini üretiyor ({', '.join(s['ci'] for s in satirlar[:3])}).", "ci_kirilimi",
+            "orta", "Kayıtlar birkaç CI'da toplanıyor", f"İlk 3 CI toplam kaydın %{_s(sum(s['pay'] for s in satirlar[:3]) * 100, 0)} kadarını üretiyor ({', '.join(s['ci'] for s in satirlar[:3])}).", "ci_kirilimi",
             "Yoğunlaşma, az sayıda hat/cihazın sorunlu olduğunu düşündürür.", "Bu üç CI için ortak neden (bölge, ekipman, servis sağlayıcı) araştırın.", "İlk 3 CI payının düşmesi.",
         ))  # fmt: skip
     return sonuc
@@ -200,15 +206,16 @@ def kategori_kurali(kat: dict, tur: str) -> list[Bulgu]:
         return []  # tek kategori (ornegin alarmlarin hepsi "AVAILABILITY") baskinlik degil, bilgi tasimaz
     if k and kat.get("toplam_kayit", 0) >= CI_EN_AZ and k[0]["pay"] >= KATEGORI_PAY:
         return [Bulgu(
-            "dusuk", f"Baskın {KAYIT_ADI[tur]} kategorisi", f"{KAYIT_ADI[tur].capitalize()} kayıtlarının %{_s(k[0]['pay'] * 100, 0)}'i \"{k[0]['kategori']}\" ({k[0]['adet']}/{kat['toplam_kayit']}).",
+            "dusuk", f"Baskın {KAYIT_ADI[tur]} kategorisi", f"{KAYIT_ADI[tur].capitalize()} kayıtlarının %{_s(k[0]['pay'] * 100, 0)} kadarı \"{k[0]['kategori']}\" kategorisinde ({k[0]['adet']}/{kat['toplam_kayit']}).",
             "kategori_dagilimi", "Tek sorun türünün baskınlığı sistematik bir nedene işaret edebilir.", f"\"{k[0]['kategori']}\" kayıtlarının ortak nedenini inceleyin.", "Baskın kategori payının düşmesi.",
         )]  # fmt: skip
     return []
 
 
-def acik_kurali(acik: dict[str, dict], sayac: dict | None = None) -> list[Bulgu]:
-    """Tur basina (sikayet / talep / alarm) en eski acik kayitlar -> yas bulgusu. acik_kayitlar araci yalniz EN ESKI birkac kaydi doner (adet siniri); toplam acik
-    sayisi musteri_detayi'ndaki sayaclardan gelir. Esikler gercek yas dagilimina gore secildi (bkz. ACIK_ESIK / ALARM_BIRIKIM aciklamasi): sikayet yas esigiyle, talep daha
+def acik_kurali(acik: dict[str, dict]) -> list[Bulgu]:
+    """Tur basina (sikayet / talep / alarm) en eski acik kayitlar -> yas bulgusu. acik_kayitlar araci yalniz EN ESKI birkac kaydi doner (adet siniri) ve ailenin
+    (cati + istirakler) toplam acik sayisini `toplam_acik`ta verir: musteri_detayi'ndaki sayaclar yalniz catinin kendi kayitlaridir, yas ile ayni kapsamda degildir.
+    Esikler gercek yas dagilimina gore secildi (bkz. ACIK_ESIK / ALARM_BIRIKIM aciklamasi): sikayet yas esigiyle, talep daha
     genis yas esigiyle (asla yuksek), alarm YAS ile degil BIRIKIMIN BUYUKLUGU ile (alarmlar neredeyse hic kapanmaz: yas ayirt edici degil)."""
     sonuc: list[Bulgu] = []
     for tur in ("sikayet", "talep", "alarm"):
@@ -218,7 +225,7 @@ def acik_kurali(acik: dict[str, dict], sayac: dict | None = None) -> list[Bulgu]
             continue
         en_eski = max(yaslar)
         ad = KAYIT_ADI[tur]
-        toplam = (sayac or {}).get(tur)
+        toplam = ((acik.get(tur) or {}).get("toplam_acik") or {}).get(tur)
         if tur == "alarm":
             n = int(toplam) if toplam else len(yaslar)
             seviye = next((sv for en_az, yas, sv in ALARM_BIRIKIM if n >= en_az and en_eski >= yas), None)
@@ -235,7 +242,7 @@ def acik_kurali(acik: dict[str, dict], sayac: dict | None = None) -> list[Bulgu]
             continue
         alt = ACIK_ESIK[tur][-1][0]
         eski = sum(1 for y in yaslar if y >= alt)
-        kanit = f"En eski açık {ad} {_s(en_eski)} gündür açık; incelenen en eski {len(yaslar)} açık {ad} kaydın {eski}'i {alt:.0f} günden eski." + (f" Toplam açık {ad}: {toplam}." if toplam else "")
+        kanit = f"En eski açık {ad} {_s(en_eski)} gündür açık; incelenen en eski {len(yaslar)} açık {ad} kaydından {eski} tanesi {alt:.0f} günden eski." + (f" Toplam açık {ad}: {toplam}." if toplam else "")
         sonuc.append(Bulgu(
             seviye, f"Uzun süredir açık {ad} kayıtları", kanit, "acik_kayitlar", f"Bekleyen {ad} kaydı müşteri tarafında güven kaybına ve SLA ihlaline yol açar.",
             f"Bekleyen {ad} kayıtlarının sahibini ve bekleme nedenini belirleyin; müşteriye durum bilgisi verin.", f"{alt:.0f} günü aşan açık {ad} kalmaması.",
@@ -245,7 +252,8 @@ def acik_kurali(acik: dict[str, dict], sayac: dict | None = None) -> list[Bulgu]
 
 def devre_kurali(dev: dict) -> list[Bulgu]:
     """Her devrenin EN GUNCEL (yeterli olcum saati olan) donemini degerlendirir; TUM satirlari tarar (eski surum ilk 4 satira bakip 3. ve sonraki devreleri kaciriyordu),
-    ayni devreyi iki ay ust uste saymaz; en kotu 3 bulgu."""
+    ayni devreyi iki ay ust uste saymaz. TUM bulgular doner: onem sirasi, esitlikte en dusuk erisilebilirlik once. Kac tanesinin gosterilecegini cagiran sinirlar
+    (DEVRE_BULGU_EN_COK) ve kesileni 'eksik veri'ye yazar; sessizce atilmaz."""
     guncel: dict[str, dict] = {}
     for o in dev.get("olcumler") or []:
         if o.get("erisilebilirlik") is None and o.get("paket_kaybi") is None:
@@ -254,27 +262,27 @@ def devre_kurali(dev: dict) -> list[Bulgu]:
             continue
         if o["ci"] not in guncel or o["donem"] > guncel[o["ci"]]["donem"]:
             guncel[o["ci"]] = o
-    sonuc = []
+    adaylar: list[tuple[float, Bulgu]] = []  # (erisilebilirlik, bulgu): esit onemde en kotu erisilebilirlik once
     for o in guncel.values():
         e, k = o.get("erisilebilirlik"), o.get("paket_kaybi")
         if e is not None and e <= 0.0 and (k is None or k < 0.5):
-            sonuc.append(Bulgu(
+            adaylar.append((e, Bulgu(
                 "orta", "Devre ölçümü tutarsız", f"{o['ci']} devresi {o['donem']}: erişilebilirlik %0 görünüyor ama paket kaybı " + (f"%{_s(k * 100, 3)}" if k is not None else "bilinmiyor") + "; ölçüm verisi doğrulanmalı.", "devre_performansi",
                 "Tam kesinti ile düşük paket kaybı bir arada olamaz: ya ölçüm kaynağı hatalı ya da hat gerçekten sorunlu; ikisi de rapora yansır.", f"{o['ci']} için ölçüm kaynağını ve kesinti kayıtlarını karşılaştırın.", "Erişilebilirlik ve paket kaybı değerlerinin tutarlı olması.",
-            ))  # fmt: skip
+            )))  # fmt: skip
         elif e is not None and e < ERISIM_ORTA:
-            sonuc.append(Bulgu(
+            adaylar.append((e, Bulgu(
                 "yuksek" if e < ERISIM_YUKSEK else "orta", "Devre erişilebilirliği hedefin altında",
                 f"{o['ci']} devresi {o['donem']}: erişilebilirlik %{_s(e * 100, 3)}" + (f", paket kaybı %{_s(k * 100, 3)}" if k is not None else "") + ".", "devre_performansi",
                 "Düşük erişilebilirlik SLA ihlali ve müşteri şikayeti riski taşır.", f"{o['ci']} için kesinti kayıtlarını ve kalite metriklerini (gecikme, jitter, paket kaybı) inceleyin.", "Erişilebilirliğin %99,9 üzerine çıkması.",
-            ))  # fmt: skip
+            )))  # fmt: skip
         elif k is not None and k >= KAYIP_ORTA:
-            sonuc.append(Bulgu(
+            adaylar.append((1.0 if e is None else e, Bulgu(
                 "orta", "Devrede paket kaybı yüksek", f"{o['ci']} devresi {o['donem']}: paket kaybı %{_s(k * 100, 3)}.", "devre_performansi",
                 "Paket kaybı ses/video ve uygulama performansını bozar.", f"{o['ci']} için hat kalitesini ve yük durumunu inceleyin.", "Paket kaybının %1'in altına inmesi.",
-            ))  # fmt: skip
-    sonuc.sort(key=lambda x: SEVIYE_SIRASI[x.seviye])
-    return sonuc[:3]
+            )))  # fmt: skip
+    adaylar.sort(key=lambda x: (SEVIYE_SIRASI[x[1].seviye], x[0]))
+    return [b for _, b in adaylar]
 
 
 def detay_kurali(d: dict, bugun: date) -> list[Bulgu]:
@@ -299,12 +307,17 @@ def detay_kurali(d: dict, bugun: date) -> list[Bulgu]:
 
 
 def portfoy_kurali(kod: str, ozet: dict, alarm_liste: dict) -> list[Bulgu]:
-    sonuc = []
+    """Portfoye gore konum. 'Ilk 5' siralamalari kucuk portfoyde anlamsizdir (PORTFOY_EN_AZ altinda herkes ilk 5'te): orada aranmaz. Erken uyari seviyesi 'normal'
+    olan musteri (puan 1-14) 'en riskli' sayilmaz; 'izleme' seviyesi dusuk, 'yuksek' / 'kritik' orta onemdedir."""
+    sonuc: list[Bulgu] = []
+    if ozet.get("musteri", 0) < PORTFOY_EN_AZ:
+        return sonuc
     riskli = {r["musteri"]: r for r in ozet.get("en_riskli", [])}
-    if kod in riskli:
+    if kod in riskli and riskli[kod].get("seviye") != "normal":
         r = riskli[kod]
         sonuc.append(Bulgu(
-            "orta", "Portföyün en riskli müşterilerinden", f"Erken uyarı puanı {r['puan']} ({r['seviye']}); portföyün en riskli 5 müşterisi arasında ({ozet.get('musteri', '?')} müşteri içinde).", "portfoy_ozeti",
+            "orta" if r["seviye"] in ("kritik", "yuksek") else "dusuk", "Portföyün en riskli müşterilerinden",
+            f"Erken uyarı puanı {r['puan']} ({UYARI_ADI.get(r['seviye'], r['seviye'])}); portföyün en riskli 5 müşterisi arasında ({ozet['musteri']} müşteri içinde).", "portfoy_ozeti",
             "Portföy içinde öncelik sırasında üst sıradadır; kaynak ayırmak gerekir.", "Haftalık takip listesine alın.", "Portföy risk sıralamasında gerilemesi.",
         ))  # fmt: skip
     sira = [s["musteri"] for s in alarm_liste.get("satirlar", [])]
@@ -357,7 +370,7 @@ def musteri_analizi(b: araclar.Baglam, c: Customer) -> Sonuc:
         return s
     s.bulgular += detay_kurali(d, b.bugun)
     for tur in ("sikayet", "alarm", "talep"):
-        tr = cagri("kayit_trendi", {"tur": tur, "periyot": "ay", "adet": TREND_AY})
+        tr = cagri("kayit_trendi", {"tur": tur, "periyot": "ay", "adet": TREND_AY + 1})  # +1: icinde bulunulan (kismi) ay da doner; TREND_AY tam ay eksiksiz gelsin
         if "hata" not in tr:
             s.bulgular += trend_kurali(tur, tr.get("donemler", []), b.bugun)
     ci = cagri("ci_kirilimi", {"tur": "alarm", "adet": 5})
@@ -368,12 +381,17 @@ def musteri_analizi(b: araclar.Baglam, c: Customer) -> Sonuc:
         if "hata" not in k:
             s.bulgular += kategori_kurali(k, tur)
     acik = {tur: cagri("acik_kayitlar", {"tur": tur, "adet": 5}) for tur in ("sikayet", "talep", "alarm")}  # tur basina: alarmlar en eski listeyi doldurup sikayet / talebi gizlemesin
-    s.bulgular += acik_kurali({t: v for t, v in acik.items() if "hata" not in v}, d.get("acik"))
+    s.bulgular += acik_kurali({t: v for t, v in acik.items() if "hata" not in v})
     dev = cagri("devre_performansi")
     if "hata" not in dev:
         if not dev.get("olcumler"):
             s.eksik.append("Devre performans verisi yok (raporlanan devre tanımlı değil ya da ölçüm gelmedi).")
-        s.bulgular += devre_kurali(dev)
+        if dev.get("devre_sayisi", 0) > araclar.DEVRE_EN_COK:
+            s.eksik.append(f"Tanımlı devre sayısı {dev['devre_sayisi']}; yalnız ilk {araclar.DEVRE_EN_COK} devre değerlendirildi.")
+        devre_bulgulari = devre_kurali(dev)
+        s.bulgular += devre_bulgulari[:DEVRE_BULGU_EN_COK]
+        if len(devre_bulgulari) > DEVRE_BULGU_EN_COK:
+            s.eksik.append(f"{len(devre_bulgulari)} devre bulgusundan en önemli {DEVRE_BULGU_EN_COK} tanesi gösteriliyor.")
     ozet = cagri("portfoy_ozeti", musteri=False)
     alarm = cagri("musteri_listesi", {"sirala": "alarm", "adet": 10}, musteri=False)
     if "hata" not in ozet and "hata" not in alarm:
@@ -408,7 +426,7 @@ def portfoy_analizi(b: araclar.Baglam) -> Sonuc:
     eu = ozet.get("erken_uyari", {})
     kritik, yuksek = eu.get("kritik", 0), eu.get("yuksek", 0)
     if kritik or yuksek:
-        satirlar = [f"{r['musteri']} (puan {r['puan']}, {r['seviye']})" for r in (risk.get("satirlar") or [])[:5]]
+        satirlar = [f"{r['musteri']} (puan {r['puan']}, {UYARI_ADI.get(r['seviye'], r['seviye'])})" for r in (risk.get("satirlar") or [])[:5]]
         s.bulgular.append(Bulgu(
             "yuksek" if kritik >= 3 else "orta", f"{kritik} kritik, {yuksek} yüksek erken uyarılı müşteri", ("En yüksek puanlılar: " + ", ".join(satirlar) + ".") if satirlar else "Ayrıntı listesi alınamadı.", "erken_uyari_listesi",
             "Birden çok müşterideki eş zamanlı sinyal, ortak bir altyapı sorununa ya da kaynak yetersizliğine işaret edebilir.", "Önce kritik müşterileri arayıp durum bilgisi verin; ortak bir arıza kaynağı olup olmadığını kontrol edin.", "Kritik sayısının azalması.",
@@ -416,9 +434,9 @@ def portfoy_analizi(b: araclar.Baglam) -> Sonuc:
     ac = ozet.get("acik", {})
     liste = alarm.get("satirlar", [])
     ust = sum(x["acik"]["alarm"] for x in liste[:5])
-    if ac.get("alarm", 0) >= 50 and ust / max(1, ac["alarm"]) >= 0.5:
+    if ozet["musteri"] >= PORTFOY_EN_AZ and ac.get("alarm", 0) >= 50 and ust / max(1, ac["alarm"]) >= 0.5:  # kucuk portfoyde ilk 5 payi zaten buyuktur
         s.bulgular.append(Bulgu(
-            "orta", "Açık alarmlar birkaç müşteride toplanıyor", f"Toplam {ac['alarm']} açık alarmın %{_s(ust / ac['alarm'] * 100, 0)}'i ilk 5 müşteride ({', '.join(x['musteri'] for x in liste[:5])}).", "musteri_listesi",
+            "orta", "Açık alarmlar birkaç müşteride toplanıyor", f"Toplam {ac['alarm']} açık alarmın %{_s(ust / ac['alarm'] * 100, 0)} kadarı ilk 5 müşteride ({', '.join(x['musteri'] for x in liste[:5])}).", "musteri_listesi",
             "Yoğunlaşma, az sayıda müşterinin operasyonel yükü domine ettiğini gösterir.", "Bu müşteriler için CI bazlı inceleme yapın (müşteri analizini ayrıca çalıştırın).", "İlk 5 payının düşmesi.",
         ))  # fmt: skip
     if "hata" not in ekip and ekip.get("tamlar"):
@@ -426,7 +444,7 @@ def portfoy_analizi(b: araclar.Baglam) -> Sonuc:
         if len(yuk) == 1 and yuk[0]["doluluk"] >= YUK_ES:  # personel gorunumu: yalniz kendi satiri -> "dengesiz" degil, kendi yuku
             s.bulgular.append(Bulgu(
                 "orta", "İş yükü kapasitenin üzerinde", f"Doluluk %{_s(yuk[0]['doluluk'] * 100, 0)} (kapasite modeli demo parametreleriyle; yön gösterir).", "ekip_yuku",
-                "Kapasitenin üzerindeki yük kalite ve erişilebilirliği düşürür, tükenme riski artırır.", "Yöneticinizle yük dengelemesini konuşun (Yönetim > Utilizasyon > Kapasite Modeli).", "Dolulukun %100'ün altına inmesi.",
+                "Kapasitenin üzerindeki yük kalite ve erişilebilirliği düşürür, tükenme riski artırır.", "Yöneticinizle yük dengelemesini konuşun (Yönetim > Utilizasyon > Kapasite Modeli).", "Doluluğun %100'ün altına inmesi.",
             ))  # fmt: skip
         elif len(yuk) > 1 and yuk[0]["doluluk"] >= YUK_ES and yuk[0]["doluluk"] >= 1.25 * yuk[-1]["doluluk"]:
             s.bulgular.append(Bulgu(

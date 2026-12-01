@@ -23,7 +23,6 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.models import Customer
 from app.session import Principal
 from app.yz import araclar, bulgu, saglayici
 from app.yz.takma import Takma
@@ -70,10 +69,7 @@ def analiz(db: Session, user: Principal, musteri_id: int | None, *, mod: str | N
     if musteri_id is None:
         s = bulgu.portfoy_analizi(b)
     else:
-        from app.musteri import servis as musteri_servis
-
-        c = musteri_servis.musteri_getir(db, user, musteri_id)
-        cati = db.get(Customer, c.parent_id) if c.parent_id else c
+        cati = araclar.analiz_cati(db, user, musteri_id)  # gorunmeyen kart 404; istirak secildiyse cati da gorunmeli (403)
         b.gorunur_cati().add(cati.id)
         s = bulgu.musteri_analizi(b, cati)
     return Rapor(sonuc=s, metin=b.takma.coz(bulgu.rapor_metni(s)), yorum_girdisi=bulgu.yorum_girdisi(s), takma=b.takma)

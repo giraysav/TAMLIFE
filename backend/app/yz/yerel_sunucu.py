@@ -184,6 +184,8 @@ def hazirla(bekle: float | None = None, iptal: Callable[[], bool] | None = None)
     """Uygulamanin istek almaya hazir olmasini saglar: calisiyorsa hemen doner; panel yonetiyorsa baslatir ve model yuklenene kadar bekler
     (yuzlerce MB'lik dosya diskten okunur: 10-60 sn). Yonetilmiyorsa ve ulasilamiyorsa 502. iptal: True donerse beklemeyi birakir."""
     global _surec
+    if iptal is not None and iptal():
+        return  # iptal edilmis is uygulamayi ne yoklar ne baslatir
     _dokun()
     if saglikli():
         return
@@ -191,6 +193,8 @@ def hazirla(bekle: float | None = None, iptal: Callable[[], bool] | None = None)
         raise UygulamaHatasi(502, m("Yerel YZ servisine ulaşılamadı (uygulama çalışıyor mu?)", "Could not reach the local AI service (is the application running?)"))
     sinir = time.monotonic() + (bekle if bekle is not None else _sayi("TAMLIFE_YZ_BASLATMA_SN", VARSAYILAN_BASLATMA_SN, 10))
     with _KILIT:
+        if iptal is not None and iptal():
+            return  # saglik yoklamasi sirasinda gelen iptal: iptal isleyicisi durdur()'u cagirmis olabilir, ardindan baslatilan surec yetim kalirdi
         if _surec is None or _surec.poll() is not None:
             KAYIT.info("yerel YZ uygulamasi baslatiliyor")
             _surec = _baslat()
@@ -207,10 +211,15 @@ def hazirla(bekle: float | None = None, iptal: Callable[[], bool] | None = None)
     raise UygulamaHatasi(502, m("Yerel YZ modeli zamanında yüklenemedi; birkaç dakika sonra yeniden deneyin.", "The local AI model did not load in time; retry in a few minutes."))
 
 
-def durdur() -> bool:
-    """Panelin baslattigi uygulamayi kapatir (baskasinin baslattigina dokunmaz). Kapatildiysa True."""
+def durdur(*, en_cok_kullanan: int | None = None) -> bool:
+    """Panelin baslattigi uygulamayi kapatir (baskasinin baslattigina dokunmaz). Kapatildiysa True.
+    en_cok_kullanan: o an bu sayidan FAZLA istek uygulamayi kullaniyorsa dokunmaz (iptal edilen isin kendi istegi 1 sayilir; baska islerin istegi de suruyorsa kesilmesin)."""
     global _surec
     with _KILIT:
+        if en_cok_kullanan is not None:
+            with _SAYAC_KILIT:
+                if _kullanan > en_cok_kullanan:
+                    return False
         s, _surec = _surec, None
     if s is None or s.poll() is not None:
         return False

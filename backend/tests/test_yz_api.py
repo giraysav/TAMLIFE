@@ -12,6 +12,7 @@ import pytest
 from conftest import giris, kullanici_ekle, musteri_ekle
 from test_yz import Senaryo, _arac, _son, _veri
 
+from app import dil
 from app.db import oturum
 from app.models import YzAnaliz
 from app.session import Principal
@@ -26,6 +27,7 @@ def hazir_ortam(monkeypatch):
     for ad, deger in (("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088"), ("TAMLIFE_YZ_YEREL_MODEL", "qwen3.5-4b"), ("TAMLIFE_YZ_YEREL_ANAHTAR", "gizli-123"), ("TAMLIFE_YZ_AJAN_MODU", "ajan")):
         monkeypatch.setenv(ad, deger)
     monkeypatch.setattr(yerel_sunucu, "hazirla", lambda *a, **k: None)
+    monkeypatch.setattr(yerel_sunucu, "saglikli", lambda *a, **k: False)  # /yz/durum yonetilmeyen uygulama icin ag yoklar: canli sunucudaki 8088'e gercek istek gitmesin
     isler.sifirla()
     yield monkeypatch
     isler.sifirla()
@@ -39,7 +41,8 @@ def hizli_ortam(monkeypatch):
     monkeypatch.delenv("TAMLIFE_YZ_AJAN_MODU", raising=False)
     monkeypatch.delenv("TAMLIFE_YZ_YORUM", raising=False)  # varsayilan: istege bagli (her istekte yorum: True verilir)
     monkeypatch.setattr(yerel_sunucu, "hazirla", lambda *a, **k: None)
-    monkeypatch.setattr(yerel_sunucu, "durdur", lambda: False)
+    monkeypatch.setattr(yerel_sunucu, "durdur", lambda **k: False)
+    monkeypatch.setattr(yerel_sunucu, "saglikli", lambda *a, **k: False)  # bkz. hazir_ortam
     isler.sifirla()
     hizli.onbellegi_temizle()
     yield monkeypatch
@@ -47,7 +50,7 @@ def hizli_ortam(monkeypatch):
     hizli.onbellegi_temizle()
 
 
-def _bekle(is_id, user, sn=10.0):
+def _bekle(is_id, user, sn=40.0):
     son = time.monotonic() + sn
     while time.monotonic() < son:
         d = isler.oku(is_id, user)
@@ -114,6 +117,40 @@ def test_api_analiz_baslat_oku_gecmis_ve_yetki(istemci, hazir_ortam):
     assert len(istemci.get("/api/v1/yz/gecmis").json()["data"]["analizler"]) == 1
 
 
+def test_api_istirak_secilince_cati_baskasininsa_403_is_baslamaz(istemci, hizli_ortam):
+    _, b, alfa, _, _ = _veri()
+    enerji = musteri_ekle("Alfa Enerji", sahip=b, ust=alfa)  # cati Alfa tam_a'nin; bu istirak tam_b'nin
+    assert giris(istemci, "tam_b").status_code == 200
+    assert istemci.post("/api/v1/yz/analiz", json={"musteri_id": 99999999999999999999}).status_code == 422  # sinir disi kimlik: 500 degil 422
+    assert istemci.post("/api/v1/yz/analiz", json={"musteri_id": 0}).status_code == 422
+    r = istemci.post("/api/v1/yz/analiz", json={"musteri_id": enerji})
+    assert r.status_code == 403 and "çatı" in r.json()["detail"]
+    assert istemci.get("/api/v1/yz/gecmis").json()["data"]["analizler"] == []  # is hic baslamadi
+    istemci.cookies.clear()
+    giris(istemci, "tam_a")
+    r2 = istemci.post("/api/v1/yz/analiz", json={"musteri_id": enerji})  # cati sahibi: aile analizi
+    assert r2.status_code == 200 and _bekle(r2.json()["data"]["id"], TAM_A)["durum"] == "tamam"
+
+
+def test_arka_plan_isi_istegin_dilinde_mesaj_uretir_odak_notu_olmayan_portfoy_analizi_etiketlenir(hazir_ortam):
+    """Is parcacigi bos baglamla baslar (ContextVar kopyalanmaz): dil ayri tasinmazsa Ingilizce arayuzde hata mesaji Turkce kalirdi."""
+    _veri()
+    _sahte_ajan(hazir_ortam, Senaryo(_son("")))  # bos yanit -> 'YZ bos yanit dondurdu' hatasi
+    jeton = dil.ayarla("en")
+    try:
+        is_id = isler.baslat(TAM_A, "Portföyümü incele lütfen", None, "musteri")
+    finally:
+        dil.geri_al(jeton)
+    d = _bekle(is_id, TAM_A)
+    assert d["durum"] == "hata" and d["hata"] == "The AI returned an empty answer."
+    jeton = dil.ayarla("tr")
+    try:
+        is_id2 = isler.baslat(TAM_A, "Portföyümü incele lütfen", None, "musteri")
+    finally:
+        dil.geri_al(jeton)
+    assert _bekle(is_id2, TAM_A)["hata"] == "YZ boş yanıt döndürdü."
+
+
 def test_kullanici_basina_tek_etkin_analiz_ve_iptal(istemci, hazir_ortam):
     _veri()
     serbest = threading.Event()
@@ -162,7 +199,7 @@ def _yorum_cevabi(metin):
     return {"model": "qwen3.5-2b", "choices": [{"finish_reason": "stop", "message": {"content": metin}}], "usage": {"prompt_tokens": 320, "completion_tokens": 90}}
 
 
-def _bekle_yorum(is_id, user, durum, sn=10.0):
+def _bekle_yorum(is_id, user, durum, sn=40.0):
     """Yorum asamasinin istenen duruma gelmesini bekler (is hala 'calisiyor' olabilir)."""
     son = time.monotonic() + sn
     while time.monotonic() < son:
@@ -190,6 +227,7 @@ def test_hizli_mod_model_kapaliyken_kural_tabanli_rapor_hazir(istemci, monkeypat
     assert "Beta" not in d["yanit"]
     gecmis = istemci.get("/api/v1/yz/gecmis").json()["data"]["analizler"]
     assert len(gecmis) == 1 and gecmis[0]["durum"] == "tamam"
+    assert gecmis[0]["soru"] == "Alfa Holding analizi"  # odak notu yok: gecmis satiri bos degil, hangi musteri oldugu okunur
     isler.sifirla()
     assert istemci.get("/api/v1/yz/durum").json()["data"]["ajan_modu"] == "hizli"
 
@@ -203,6 +241,9 @@ def test_hizli_mod_yorum_eklenir_sayi_dogrulanir_onbellek_ve_veri_gizliligi(iste
         return _yorum_cevabi("Musteri-01 için en kritik risk açık alarmlardır. 1. Alarmları gözden geçirin. 2. Hepsini 87 gün içinde kapatın.")
 
     hizli_ortam.setattr(saglayici, "_gonder", sahte)
+    baslatma: list[int] = []
+    hizli_ortam.setattr(yerel_sunucu, "yonetiliyor", lambda: True)  # panel uygulamayi yonetiyor: model YALNIZ gercekten istek gidecekse baslatilir
+    hizli_ortam.setattr(yerel_sunucu, "hazirla", lambda *a, **k: baslatma.append(1))
     giris(istemci, "tam_a")
     r = istemci.post("/api/v1/yz/analiz", json={"musteri_id": alfa, "soru": "Müşteriyle toplantı hazırlığı", "yorum": True})
     d = _bekle(r.json()["data"]["id"], TAM_A)
@@ -216,6 +257,7 @@ def test_hizli_mod_yorum_eklenir_sayi_dogrulanir_onbellek_ve_veri_gizliligi(iste
     r2 = istemci.post("/api/v1/yz/analiz", json={"musteri_id": alfa, "soru": "Müşteriyle toplantı hazırlığı", "yorum": True})
     d2 = _bekle(r2.json()["data"]["id"], TAM_A)
     assert d2["yorum_durumu"] == "hazir" and d2["kullanim"]["onbellek"] is True and len(giden) == 1  # ayni bulgular: model yeniden cagrilmaz
+    assert baslatma == [1]  # ... ve uygulama da yeniden baslatilmaz (onbellek isabetinde bosuna model yuklenmezdi)
     assert hizli.tahmin_sn() is not None
 
 
@@ -251,6 +293,92 @@ def test_hizli_mod_yorum_iptal_edilir_rapor_kalir(istemci, hizli_ortam):
     d = _bekle(is_id, TAM_A)
     assert d["durum"] == "tamam" and d["yorum_durumu"] == "iptal" and "## Özet" in d["yanit"] and "YZ yorumu" not in d["yanit"]
     serbest.set()
+
+
+def test_hizli_mod_bos_yorum_ve_yardimci_is_hatasi_raporu_dusurmez_ham_hata_gosterilmez(istemci, hizli_ortam):
+    _, _, alfa, _, _ = _veri()
+    giris(istemci, "tam_a")
+    hizli_ortam.setattr(saglayici, "_gonder", lambda *a: _yorum_cevabi(""))  # model bos icerik dondurur
+    d = _bekle(istemci.post("/api/v1/yz/analiz", json={"musteri_id": alfa, "yorum": True}).json()["data"]["id"], TAM_A)
+    assert d["durum"] == "tamam" and d["yorum_durumu"] == "hata" and "boş yorum" in d["yorum_hata"]
+    assert "## Özet" in d["yanit"] and "YZ yorumu" not in d["yanit"]  # kural tabanli rapor kalir
+
+    def boom(*a, **k):
+        raise RuntimeError("gizli-ayrinti 127.0.0.1:8088")
+
+    hizli_ortam.setattr(hizli, "yorum", boom)  # yardimci is parcacigi beklenmeyen hata
+    d2 = _bekle(istemci.post("/api/v1/yz/analiz", json={"musteri_id": alfa, "yorum": True}).json()["data"]["id"], TAM_A)
+    assert d2["durum"] == "tamam" and d2["yorum_durumu"] == "hata" and "beklenmeyen bir hata" in d2["yorum_hata"]
+    assert "gizli-ayrinti" not in json.dumps(d2) and "8088" not in json.dumps(d2)
+
+
+def test_siradaki_yorum_iptal_edilince_hemen_iptal_olur_calisan_yorum_etkilenmez(istemci, hizli_ortam):
+    _, _, alfa, beta, _ = _veri()
+    serbest = threading.Event()
+    hizli_ortam.setattr(saglayici, "_gonder", lambda *a: (serbest.wait(25), _yorum_cevabi("Tamam."))[1])
+    giris(istemci, "tam_a")
+    ilk = istemci.post("/api/v1/yz/analiz", json={"musteri_id": alfa, "yorum": True}).json()["data"]["id"]
+    _bekle_yorum(ilk, TAM_A, "bekliyor")
+    istemci.cookies.clear()
+    giris(istemci, "tam_b")
+    ikinci = istemci.post("/api/v1/yz/analiz", json={"musteri_id": beta, "yorum": True}).json()["data"]["id"]
+    _bekle_yorum(ikinci, TAM_B, "sirada")
+    try:
+        assert istemci.delete(f"/api/v1/yz/analiz/{ikinci}").json()["data"]["iptal"] is True
+        d = _bekle(ikinci, TAM_B)  # sirada bekleyen yorum iptali ~1 sn icinde gorur
+        assert d["yorum_durumu"] == "iptal" and "## Özet" in d["yanit"]
+        assert isler.oku(ilk, TAM_A)["yorum_durumu"] == "bekliyor"  # calisan yorum ve yuvasi etkilenmedi
+    finally:
+        serbest.set()
+    assert _bekle(ilk, TAM_A)["yorum_durumu"] == "hazir"
+
+
+def test_yorum_analiz_asamasinda_iptal_edilmisse_uygulama_hic_baslatilmaz_yuva_birakilir(hizli_ortam):
+    _veri()
+    cagri: list[str] = []
+    hizli_ortam.setattr(yerel_sunucu, "hazirla", lambda *a, **k: cagri.append("hazirla"))
+    hizli_ortam.setattr(hizli, "yorum", lambda *a, **k: cagri.append("yorum"))
+    with oturum() as db:
+        r = hizli.analiz(db, TAM_A, None)
+    i = isler.Is(id="t1", kullanici="tam_a", customer_id=None, soru="", yorum_iste=True)
+    i.iptal.set()  # kural tabanli analiz sirasinda iptal edildi
+    isler._yorum(i, r)
+    assert i.yorum_durumu == "iptal" and cagri == []  # ne uygulama baslatilir ne model cagrilir
+    assert isler.YORUM_SIRASI.acquire(blocking=False)
+    isler.YORUM_SIRASI.release()
+
+
+def test_iptalde_uygulama_kapatilamazsa_yorum_yuvasi_model_istegi_bitene_dek_dolu_kalir(hizli_ortam):
+    """Uygulama panelin degilse (ya da baska istekler de kullaniyorsa) iptal istegi kesemez: siradaki yorum ayni modele ikinci istek acmamali."""
+    _veri()
+    basladi, serbest = threading.Event(), threading.Event()
+
+    def yavas(r, odak, **k):
+        basladi.set()
+        serbest.wait(15)
+        return {"yorum": "gec", "uyari": "", "model": "m", "kullanim": {}, "onbellek": False, "sure_sn": 1.0}
+
+    hizli_ortam.setattr(hizli, "yorum", yavas)  # fixture: durdur() kapatamadi (False) doner
+    with oturum() as db:
+        r = hizli.analiz(db, TAM_A, None)
+    i = isler.Is(id="t2", kullanici="tam_a", customer_id=None, soru="", yorum_iste=True)
+    govde = threading.Thread(target=isler._yorum, args=(i, r), daemon=True)
+    try:
+        govde.start()
+        assert basladi.wait(10)
+        i.iptal.set()
+        govde.join(10)
+        assert not govde.is_alive() and i.yorum_durumu == "iptal"
+        assert isler.YORUM_SIRASI.acquire(blocking=False) is False  # model istegi suruyor: yuva dolu
+    finally:
+        serbest.set()
+    for _ in range(100):
+        if isler.YORUM_SIRASI.acquire(blocking=False):
+            isler.YORUM_SIRASI.release()
+            break
+        time.sleep(0.05)
+    else:
+        raise AssertionError("istek bitti ama yorum yuvasi birakilmadi")
 
 
 def test_hizli_mod_model_yorumlari_tek_sirada_calisir(istemci, hizli_ortam):

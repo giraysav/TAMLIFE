@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import kayit_ekle, kullanici_ekle, musteri_ekle
@@ -228,6 +229,34 @@ def test_mesaj_istegi_dogru_kurar_ve_yaniti_doner(ortam):
     assert gelen["zaman_asimi"] == 40  # ayar yalniz varsayilani degistirir; acik sure her zaman onde
 
 
+def test_mesaj_panelin_yonettigi_uygulamayi_istekten_once_hazirlar_yonetilmiyorsa_dokunmaz_iptalde_istek_gitmez(ortam):
+    """Her model istegi ortak yoldan (saglayici.mesaj) gecer: bosta kapanmis uygulama yorum, ajan ve senkron cagrilar icin ayni sekilde yeniden baslar."""
+    from app.yz import yerel_sunucu
+
+    _hazir(ortam)
+    olaylar: list[str] = []
+    durum = {"iptal": False, "yonetilen": False}
+    ortam.setattr(saglayici, "_gonder", lambda *a: olaylar.append("gonder") or {"choices": [{"message": {"content": "ok"}}]})
+    ortam.setattr(yerel_sunucu, "yonetiliyor", lambda: durum["yonetilen"])
+    beklemeler: list[float | None] = []
+    ortam.setattr(yerel_sunucu, "hazirla", lambda *a, bekle=None, **k: beklemeler.append(bekle) or olaylar.append("hazirla"))
+    istek = {"mesajlar": [{"role": "user", "content": "x"}]}
+    saglayici.mesaj(**istek)
+    assert olaylar == ["gonder"]  # yonetilmiyor (Ollama / baska makine): hicbir sey baslatilmaz
+    durum["yonetilen"] = True
+    olaylar.clear()
+    saglayici.mesaj(**istek)
+    assert olaylar == ["hazirla", "gonder"]  # istekten ONCE
+    saglayici.mesaj(**istek, zaman_asimi=120)
+    saglayici.mesaj(**istek, zaman_asimi=5)
+    assert beklemeler == [None, 120, 30.0]  # model yukleme beklemesi cagiranin suresini asmaz (en az 30 sn); sure verilmediyse ayardaki sure
+    olaylar.clear()
+    ortam.setattr(yerel_sunucu, "hazirla", lambda *a, **k: durum.update(iptal=True) or olaylar.append("hazirla"))  # baslatma beklenirken iptal
+    with pytest.raises(UygulamaHatasi) as e:
+        saglayici.mesaj(**istek, iptal=lambda: durum["iptal"])
+    assert e.value.kod == 409 and olaylar == ["hazirla"]  # hazir olmayan / iptal edilen is icin istek gonderilmez
+
+
 def test_gecici_hatada_bir_kez_yeniden_dener_ulasilamazsa_sade_502(ortam):
     _hazir(ortam)
     ortam.setattr(saglayici.time, "sleep", lambda s: None)
@@ -339,6 +368,32 @@ def test_musteri_detayi_kayit_trendi_ci_ve_kategori_kirilimi():
         assert k["toplam_kayit"] == 4 and "10.1.2.3" not in json.dumps(k) and "[ip]" in k["kategoriler"][0]["kategori"]  # IP serbest metinden silindi
         ac = araclar.calistir(b, "acik_kayitlar", {"musteri": kod, "tur": "alarm", "adet": 3})
         assert len(ac["en_eski_acik_kayitlar"]) == 3 and ac["en_eski_acik_kayitlar"][0]["yas_gun"] == pytest.approx(3, abs=0.2)
+        assert ac["toplam_acik"] == {"alarm": 6}  # liste adet sinirli (3), toplam ailenin tum acik alarmlari
+        assert araclar.calistir(b, "acik_kayitlar", {"musteri": kod})["toplam_acik"] == {"alarm": 6, "sikayet": 0, "talep": 0}  # tur verilmezse her tur
+
+
+def test_ci_kirilimi_konumu_bos_kayitlar_farkli_ci_sayisina_girmez():
+    _, _, alfa, _, _ = _veri()
+    kayit_ekle(alfa, "alarm", gun_once=2, durum="open", adet=5, ci="")  # konum bilgisi olmayan alarmlar
+    with oturum() as db:
+        b = _baglam(db)
+        kod = next(s["musteri"] for s in araclar.calistir(b, "musteri_listesi", {"sirala": "alarm"})["satirlar"] if s["skor"] == 88.0)
+        ci = araclar.calistir(b, "ci_kirilimi", {"musteri": kod, "tur": "alarm", "adet": 5})
+        assert ci["toplam_kayit"] == 13 and ci["farkli_ci"] == 2  # '—' grubu satirlarda gorunur ama CI sayilmaz
+        assert any(x["ci"] == "—" and x["adet"] == 5 for x in ci["ci"])
+
+
+def test_kayit_trendi_pencere_oncesi_acilip_simdi_kapananlar_kapanan_sayilir_acilan_sayilmaz():
+    """Eski kayitlari temizlemek 'birikim' gibi gorunmesin: pencere ONCESI acilip pencere ICINDE kapanan kayit kapandigi doneme 'kapanan' yazilir, 'acilan'a girmez."""
+    _, _, alfa, _, _ = _veri()
+    kayit_ekle(alfa, "alarm", gun_once=400, durum="closed", kapanis_gun_once=5, adet=4)
+    with oturum() as db:
+        b = _baglam(db)
+        kod = next(s["musteri"] for s in araclar.calistir(b, "musteri_listesi", {"sirala": "alarm"})["satirlar"] if s["skor"] == 88.0)
+        t = araclar.calistir(b, "kayit_trendi", {"musteri": kod, "tur": "alarm", "periyot": "ay", "adet": 7})
+    assert sum(x["acilan"] for x in t["donemler"]) == 8  # cati 6 + istirak 2; 400 gun once acilanlar pencere disinda (eski aylar da listelenmez)
+    assert sum(x["kapanan"] for x in t["donemler"]) == 6  # istirak 2 + eski 4
+    assert all(x["donem"] >= (datetime.now(UTC) - timedelta(days=60)).strftime("%Y-%m") for x in t["donemler"])  # yalniz yakin aylar
 
 
 def test_gecersiz_girdi_hata_doner_dongu_dusmez():
@@ -457,6 +512,8 @@ def test_sinira_ulasinca_aracsiz_son_rapor_istenir(monkeypatch):
         r = ajan.calistir(db, ADMIN, "x", mesaj=sen)
     assert r["durdu"] == "sinir" and r["yanit"] == "Eldeki verilerle rapor." and r["kullanim"]["tur"] == 3
     assert sen.gelen[-1].get("araclar") is None and "sınırına ulaşıldı" in json.dumps(sen.gelen[-1]["mesajlar"][-1], ensure_ascii=False)
+    # son (aracsiz rapor) tur kalan butceyle kisitlanmaz (varsayilan tur suresi); onceki turlar butceyle sinirli (en az 30 sn)
+    assert sen.gelen[-1]["zaman_asimi"] is None and all(g["zaman_asimi"] >= 30 for g in sen.gelen[:-1])
 
 
 def test_arac_sayisi_sinirlidir(monkeypatch):
@@ -486,3 +543,21 @@ def test_kapsam_musterisi_gorunmuyorsa_404_gorunuyorsa_odak_verilir():
         sen = Senaryo(_son("tamam"))
         ajan.calistir(db, pers, "x", musteri_id=alfa, mesaj=sen)
     assert "Kapsam:" in sen.gelen[0]["mesajlar"][0]["content"] and "Musteri-01" in sen.gelen[0]["mesajlar"][0]["content"] and "Alfa" not in sen.gelen[0]["mesajlar"][0]["content"]
+
+
+def test_analiz_cati_istirak_secilince_cati_gorunuyorsa_cati_degilse_403_baskasinin_karti_404():
+    _, b, alfa, _beta, istirak = _veri()
+    enerji = musteri_ekle("Alfa Enerji", sahip=b, ust=alfa)  # cati Alfa tam_a'nin; bu istirak tam_b'nin
+    tam_a, tam_b = (Principal(username=ad, role="TeamMember", is_admin=False) for ad in ("tam_a", "tam_b"))
+    with oturum() as db:
+        for kim in (tam_a, ADMIN):  # cati sahibi ve yonetici: istirak secilse de hedef cati (aile analizi)
+            assert araclar.analiz_cati(db, kim, enerji).id == alfa and araclar.analiz_cati(db, kim, alfa).id == alfa
+        with pytest.raises(UygulamaHatasi) as e:
+            araclar.analiz_cati(db, tam_b, enerji)  # yalniz istirak tam_b'nin: cati kendisine gorunmez
+        assert e.value.kod == 403
+        with pytest.raises(UygulamaHatasi) as e2:
+            araclar.analiz_cati(db, tam_b, istirak)  # Alfa Lojistik tam_a'nin: tam_b icin yok
+        assert e2.value.kod == 404
+        with pytest.raises(UygulamaHatasi) as e3:
+            ajan.calistir(db, tam_b, "x", musteri_id=enerji, mesaj=Senaryo(_son("x")))  # ajan yolu da ayni kurala uyar
+        assert e3.value.kod == 403

@@ -17,6 +17,8 @@
       aciklama: "Ajan panel verisini kendisi sorgular, adım adım düşünür ve kanıta dayalı öneri üretir. Model sizin altyapınızda çalışır; veri dışarıya (bulut API) gitmez.",
       aciklamaHizli: "Panel verisi kurallarla anında analiz edilir (trend, CI yoğunlaşması, bekleyen kayıtlar, devre kalitesi, erken uyarı); rapor birkaç saniyede hazır olur. Ardından yerel YZ modeli kısa bir yönetici yorumu ekler. Model sizin altyapınızda çalışır; veri dışarıya (bulut API) gitmez.",
       hazirDegil: "YZ ajanı şu an kapalı", eksik: "Sunucuda şu ayarlar gerekli", model: "Yerel model", mod: { takma: "Yerel ağ · takma adlı", gercek: "Bu sunucuda · gerçek adlar", sayi: "Yalnız sayılar" },
+      aciklamaYorumsuz: "Panel verisi kurallarla anında analiz edilir (trend, CI yoğunlaşması, bekleyen kayıtlar, devre kalitesi, erken uyarı); rapor birkaç saniyede hazır olur. YZ yorumu yönetici tarafından kapatılmıştır; kural tabanlı analiz çalışır.",
+      kapatOnay: "Analiz (YZ yorumu) hâlâ sürüyor. Kapatırsanız iptal edilir. Yine de kapatılsın mı?",
       yorumKapali: "YZ yorumu şu an kapalı; kural tabanlı analiz yine de çalışır. Yorum için sunucuda gerekli ayarlar", uygulamaBaslar: "Model gerektiğinde başlatılır, boşta kalınca kapanır",
       odak: "Odak notu (isteğe bağlı)", odakIpucu: "YZ yorumunun neye odaklanmasını istersiniz? Örn. yarınki toplantı için öne çıkan riskleri vurgula…",
       odakMusteri: ["Yarınki müşteri toplantısına hazırlık için en önemli riskleri öne çıkar.", "Bu ay rapora girmesi gereken konuları vurgula."],
@@ -54,6 +56,8 @@
       baslik: "AI Analysis", musteriOdak: "Focus customer", portfoy: "Whole portfolio", kapat: "Close",
       aciklama: "The agent queries panel data itself, reasons step by step and produces evidence-based recommendations. The model runs on your own infrastructure; no data goes to an outside (cloud) API.",
       aciklamaHizli: "Panel data is analysed instantly by rules (trend, CI concentration, pending records, circuit quality, early warning); the report is ready in seconds. The local AI model then adds a short management commentary. The model runs on your own infrastructure; no data goes to an outside (cloud) API.",
+      aciklamaYorumsuz: "Panel data is analysed instantly by rules (trend, CI concentration, pending records, circuit quality, early warning); the report is ready in seconds. The AI commentary has been turned off by the administrator; the rule-based analysis works.",
+      kapatOnay: "The analysis (AI commentary) is still running. Closing cancels it. Close anyway?",
       yorumKapali: "The AI commentary is currently off; the rule-based analysis still works. For commentary the server needs these settings", uygulamaBaslar: "The model starts on demand and stops when idle",
       odak: "Focus note (optional)", odakIpucu: "What should the AI commentary focus on? E.g. highlight the risks that matter for tomorrow's meeting…",
       odakMusteri: ["Highlight the most important risks to prepare for tomorrow's customer meeting.", "Emphasise the topics that must go into this month's report."],
@@ -93,9 +97,16 @@
 
   function el(etiket, stil, metin) { var e = document.createElement(etiket); if (stil) e.style.cssText = stil; if (metin != null) e.textContent = metin; return e; }
   function csrf() { try { var m = document.cookie.match(/(?:^|;\s*)tamlife_csrf=([^;]+)/); return m ? decodeURIComponent(m[1]) : ""; } catch (e) { return ""; } }
+  // Toptan / Baglantili Araclar kartlari Musteri Yonetimi'nden ayridir (sunucu app.musteri_alani): bu ekranlardayken analiz isteklerine X-Musteri-Alani gider
+  // (src/lib/http.ts musteriAlaniBasligi ile ayni kural); yoksa bu kartlar icin analiz 'Musteri bulunamadi' (404) verirdi.
+  function alanBasligi() {
+    var modul = (window.location.hash || "").replace(/^#\/?/, "").split(/[?/]/)[0];
+    return modul === "toptan" || modul === "baglantili" ? modul : "";
+  }
   function istek(yontem, url, govde) {
     var h = { Accept: "application/json" };
     if (yontem !== "GET") h["X-CSRF-Token"] = csrf();
+    if (alanBasligi() && url.indexOf("/api/v1/yz/analiz") === 0) h["X-Musteri-Alani"] = alanBasligi();
     if (govde !== undefined) h["Content-Type"] = "application/json";
     return fetch(url, { method: yontem, credentials: "same-origin", headers: h, body: govde === undefined ? undefined : JSON.stringify(govde) }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) {
@@ -109,6 +120,12 @@
   }
   var DUGME = "display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 16px;border-radius:8px;border:1px solid " + C.navy + ";background:" + C.navy + ";color:#fff;font-size:13px;font-weight:800;cursor:pointer";
   var DUGME2 = "display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:8px;border:1px solid " + C.cizgi + ";background:#fff;color:" + C.navy + ";font-size:12px;font-weight:800;cursor:pointer";
+  // Sunucu zamani UTC ve saat dilimsizdir ("2026-12-01T07:00:00"): 'Z' eklenmezse tarayici yerel saat sanip 3 saat kaydirirdi.
+  function zamanMetni(z, dil) {
+    if (!z) return "";
+    var t = new Date(/Z$|[+-]\d\d:?\d\d$/.test(z) ? z : z + "Z");
+    return isNaN(t.getTime()) ? "" : t.toLocaleString(dil === "en" ? "en-GB" : "tr-TR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  }
   function rozet(renk, zemin, metin) { return el("span", "display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;color:" + renk + ";background:" + zemin + ";border:1px solid " + renk + "33", metin); }
 
   // --- hafif markdown (basliklar, madde imleri, kalin, kod); innerHTML kullanilmaz ----------------------------------------------------------
@@ -142,10 +159,16 @@
 
   // --- cekmece ---------------------------------------------------------------------------------------------------------------------------
   var acik = null;
-  function kapat() { if (acik) { acik.kapat(); acik = null; } }
+  // Calisan analiz / YZ yorumu varken kapatmak onay ister ve isi IPTAL eder: yoksa sunucuda tek yuvali model dakikalarca kimsenin izlemedigi bir yorumla mesgul kalir,
+  // ayni kullanicinin yeni yorumu 'onceki yorum suruyor' hatasi alir ve cekmece yeniden acilinca iptal edecek yol kalmazdi. Kapandiysa true.
+  function kapat() {
+    if (!acik) return true;
+    if (acik.suruyor() && !window.confirm(acik.onay)) return false;
+    acik.kapat(); acik = null; return true;
+  }
 
   function ac(secenek) {
-    kapat();
+    if (!kapat()) return;
     var dil = secenek && secenek.dil === "en" ? "en" : "tr", m = M[dil];
     var musteriId = secenek && secenek.musteriId != null ? secenek.musteriId : null, musteriAd = (secenek && secenek.musteriAd) || "";
     var d = { is: null, kapandi: false, zamanlayici: null, izSayisi: 0, iz: [], sonuc: null, kismi: null, imza: "", sureEl: null, gecmis: null, hata: "", yaziliSoru: "", yorumIste: false, sonSoru: "", yorumHata: "" };
@@ -161,19 +184,28 @@
     ust.appendChild(baslikKutu); ust.appendChild(kb); panel.appendChild(ust);
     var govde = el("div", "flex:1;overflow:auto;padding:16px 18px;display:grid;gap:14px;align-content:start");
     panel.appendChild(govde); perde.appendChild(panel);
-    perde.addEventListener("click", function (e) { if (e.target === perde) kapat(); });
+    // perdeye BASILARAK baslayan tiklama kapatir: raporda metin secerken fare panel disinda birakilirsa (mousedown panelde, mouseup perdede) cekmece kapanmaz
+    var perdeBasladi = false;
+    perde.addEventListener("mousedown", function (e) { perdeBasladi = e.target === perde; });
+    perde.addEventListener("click", function (e) { var basladi = perdeBasladi; perdeBasladi = false; if (basladi && e.target === perde) kapat(); });
     function tus(e) { if (e.key === "Escape") kapat(); }
     document.addEventListener("keydown", tus);
     var oncekiKaydirma = document.body.style.overflow; document.body.style.overflow = "hidden";
     document.body.appendChild(perde);
 
     function durdur() { if (d.zamanlayici) { clearTimeout(d.zamanlayici); d.zamanlayici = null; } }
-    acik = { kapat: function () { d.kapandi = true; durdur(); document.removeEventListener("keydown", tus); document.body.style.overflow = oncekiKaydirma; if (perde.parentNode) perde.parentNode.removeChild(perde); } };
+    function iptalEt(is) { if (is) istek("DELETE", "/api/v1/yz/analiz/" + is).catch(function () {}); }
+    acik = {
+      suruyor: function () { return !!(d.is && !d.sonuc); }, onay: m.kapatOnay,
+      kapat: function () { d.kapandi = true; durdur(); if (d.is && !d.sonuc) iptalEt(d.is); document.removeEventListener("keydown", tus); document.body.style.overflow = oncekiKaydirma; if (perde.parentNode) perde.parentNode.removeChild(perde); }
+    };
 
     function hizliMod() { return !(durum && durum.ajan_modu === "ajan"); } // durum gelmeden de hizli mod gibi cizilir (varsayilan)
     function durumKarti() {
       var k = el("div", "border:1px solid " + C.cizgi + ";border-radius:10px;padding:10px 12px;display:grid;gap:6px;background:" + C.zemin);
-      k.appendChild(el("p", "margin:0;font-size:13px;line-height:1.5;color:" + C.ikincil, hizliMod() ? m.aciklamaHizli : m.aciklama));
+      var yorumsuz = hizliMod() && durum && durum.yorum_modu === "kapali"; // yonetici YZ yorumunu kapatmis: yorum eklenecekmis gibi aciklama / rozet gosterilmez
+      k.appendChild(el("p", "margin:0;font-size:13px;line-height:1.5;color:" + C.ikincil, hizliMod() ? (yorumsuz ? m.aciklamaYorumsuz : m.aciklamaHizli) : m.aciklama));
+      if (yorumsuz) return k;
       if (durum && durum.hazir) {
         var s = el("div", "display:flex;flex-wrap:wrap;gap:6px;align-items:center");
         s.appendChild(rozet(C.yesil, C.yesilZ, m.model + ": " + durum.model)); s.appendChild(rozet(C.navy, "#fff7d6", m.mod[durum.mod] || durum.mod));
@@ -194,7 +226,8 @@
       var g = { soru: q, musteri_id: musteriId };
       if (yorum !== undefined) g.yorum = yorum;
       return istek("POST", "/api/v1/yz/analiz", g).then(function (r) {
-        d.is = r.id; d.iz = []; d.izSayisi = 0; d.sonuc = null; d.kismi = null; d.imza = ""; d.basladi = Date.now(); ciz(); yokla();
+        if (d.kapandi) { iptalEt(r.id); return; } // istek yoldayken cekmece kapatildi: baslayan is sahipsiz kalmasin
+        d.is = r.id; d.iz = []; d.izSayisi = 0; d.sonuc = null; d.kismi = null; d.imza = ""; d.basladi = Date.now(); d.hatalar = 0; ciz(); yokla();
       });
     }
     function yorumSecenegi() { return hizliMod() && durum && durum.hazir && durum.yorum_modu === "istege_bagli"; }
@@ -315,7 +348,7 @@
       k.appendChild(ust2);
       d.sureEl = null; var bant = yorumBandi(s, !kismi); if (bant) k.appendChild(bant);
       if (s.yanit) { var kutu = el("div", "border:1px solid " + C.cizgi + ";border-radius:10px;padding:14px 16px;background:#fff"); kutu.appendChild(markdown(s.yanit)); k.appendChild(kutu); }
-      else if (s.hata) k.appendChild(el("div", "padding:10px 12px;border-radius:8px;background:" + C.kirmiziZ + ";color:" + C.kirmizi + ";font-size:13px;font-weight:700", s.hata));
+      if (s.hata && (!s.yanit || s.durum === "hata")) k.appendChild(el("div", "padding:10px 12px;border-radius:8px;background:" + C.kirmiziZ + ";color:" + C.kirmizi + ";font-size:13px;font-weight:700", s.hata)); // rapor okunabilirken de hatanin nedeni yazilir
       var u = s.kullanim || {};
       if (!kismi && u.mod === "hizli") k.appendChild(el("div", "font-size:11.5px;font-weight:700;color:" + C.soluk, m.kullanimHizli(u, s.gecen_sn != null ? s.gecen_sn : s.sure_sn)));
       else if (!kismi && u.arac != null) k.appendChild(el("div", "font-size:11.5px;font-weight:700;color:" + C.soluk, m.kullanim(u, s.gecen_sn != null ? s.gecen_sn : s.sure_sn) + (u.durdu === "sinir" ? " · " + m.sinir : "")));
@@ -327,17 +360,21 @@
       k.appendChild(el("summary", "cursor:pointer;font-size:13px;font-weight:900;color:" + C.navy, m.gecmis));
       var ic = el("div", "display:grid;gap:4px;margin-top:8px");
       k.addEventListener("toggle", function () {
-        if (!k.open || d.gecmis) return;
+        if (!k.open) return; // her acilista yeniden getirilir: bolum form her cizildiginde yeniden kurulur, onbellekli liste bos kutuya yazilmazdi; liste de taze kalir
         ic.textContent = m.yukleniyor;
         istek("GET", "/api/v1/yz/gecmis?adet=15").then(function (r) {
           d.gecmis = r.analizler; ic.textContent = "";
           if (!d.gecmis.length) ic.appendChild(el("div", "font-size:12.5px;color:" + C.soluk, m.gecmisYok));
           d.gecmis.forEach(function (a) {
             var s = el("div", "display:flex;gap:8px;align-items:center;font-size:12.5px;padding:4px 0;border-bottom:1px solid " + C.zemin);
-            s.appendChild(el("span", "flex:1;color:" + C.ikincil + ";overflow:hidden;text-overflow:ellipsis;white-space:nowrap", a.soru));
+            var etiket = el("span", "flex:1;min-width:0;display:grid;gap:1px;color:" + C.ikincil);
+            etiket.appendChild(el("span", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap", a.soru || (a.musteri_id != null ? "#" + a.musteri_id : m.portfoy)));
+            var zaman = zamanMetni(a.zaman, dil); if (zaman) etiket.appendChild(el("span", "font-size:11px;color:" + C.soluk, zaman));
+            s.appendChild(etiket);
             s.appendChild(rozet(a.durum === "tamam" ? C.yesil : C.amber, a.durum === "tamam" ? C.yesilZ : C.amberZ, a.durum));
             var b = el("button", DUGME2, m.ac); b.type = "button";
-            b.onclick = function () { istek("GET", "/api/v1/yz/gecmis/" + a.id).then(function (g) { d.iz = g.iz || []; d.sonuc = { durum: g.durum, yanit: g.yanit, hata: g.durum === "tamam" ? "" : g.yanit, kullanim: g.kullanim, sure_sn: g.sure_sn }; d.is = null; ciz(); }); };
+            // kayitta hata metni de 'yanit' alanindadir (rapor kutusunda gorunur): hata alani bos, ayrica kirmizi kutu cizilmez
+            b.onclick = function () { istek("GET", "/api/v1/yz/gecmis/" + a.id).then(function (g) { d.iz = g.iz || []; d.sonuc = { durum: g.durum, yanit: g.yanit, hata: "", kullanim: g.kullanim, sure_sn: g.sure_sn }; d.is = null; ciz(); }); };
             s.appendChild(b); ic.appendChild(s);
           });
         }).catch(function (e) { ic.textContent = e.message; });
@@ -377,6 +414,7 @@
       if (d.kapandi || !d.is) return;
       istek("GET", "/api/v1/yz/analiz/" + d.is + "?ilk=" + d.izSayisi).then(function (r) {
         if (d.kapandi) return;
+        d.hatalar = 0; // basarili yoklama ardisik hata sayacini sifirlar
         r.iz.forEach(function (i) { d.iz.push(i); }); d.izSayisi = r.iz_sayisi;
         if (r.durum === "calisiyor") {
           if (r.yanit) {
@@ -388,7 +426,14 @@
           } else ciz();
           d.zamanlayici = setTimeout(yokla, r.yanit ? 2500 : 1200);
         } else { d.sonuc = r; d.sonuc.hata = r.hata; d.kismi = null; ciz(); }
-      }).catch(function (e) { if (!d.kapandi) { d.sonuc = { durum: "hata", yanit: "", hata: e.message, kullanim: {} }; ciz(); } });
+      }).catch(function (e) {
+        if (d.kapandi) return;
+        // gecici ag kesintisi / vekil 5xx tek basina raporu silip izlemeyi bitirmesin (yorum 10 dk surebilir, yuzlerce yoklama olur): 3 ardisik hatada vazgec; is sunucuda surer
+        d.hatalar = (d.hatalar || 0) + 1;
+        if (d.hatalar < 3 && e.kod !== 404 && e.kod !== 403 && e.kod !== 401) { d.zamanlayici = setTimeout(yokla, 3000); return; }
+        var rapor = d.kismi && d.kismi.yanit ? d.kismi.yanit : "";
+        d.sonuc = { durum: "hata", yanit: rapor, hata: e.message, kullanim: {} }; d.kismi = null; ciz();
+      });
     }
     ciz();
     istek("GET", "/api/v1/yz/durum").then(function (r) { durum = r; if (!d.kapandi && !d.is && !d.sonuc) ciz(); }).catch(function (e) { d.hata = e.message; if (!d.kapandi) ciz(); });

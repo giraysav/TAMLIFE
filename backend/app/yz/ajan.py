@@ -18,7 +18,6 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.models import Customer
 from app.session import Principal
 from app.yz import araclar, saglayici
 
@@ -72,10 +71,7 @@ def calistir(
     b = araclar.baglam_olustur(db, user, mod)
     kapsam = ""
     if musteri_id is not None:
-        from app.musteri import servis as musteri_servis
-
-        c = musteri_servis.musteri_getir(db, user, musteri_id)  # gorunmeyen kart 404
-        cati = db.get(Customer, c.parent_id) if c.parent_id else c
+        cati = araclar.analiz_cati(db, user, musteri_id)  # gorunmeyen kart 404; istirak secildiyse cati da gorunmeli (403)
         b.gorunur_cati().add(cati.id)
         kapsam = f"\nKapsam: bu müşteri üzerinde odaklan: {b.musteri_kodu(cati)}. Gerekirse portföyle karşılaştır."
     istem = f"Soru: {b.takma.soru(soru.strip(), SORU_SINIRI)}{kapsam}\nBugün: {(bugun or b.bugun).isoformat()}."
@@ -99,7 +95,10 @@ def calistir(
         if son_tur and not durdu:
             durdu = "sinir"
             mesajlar.append({"role": "user", "content": "Araç ve süre sınırına ulaşıldı. Eldeki verilerle nihai raporu şimdi yaz; eksikleri 'Eksik veri' başlığında belirt."})
-        r = mesaj(mesajlar=mesajlar, sistem=SISTEM, araclar=None if son_tur else araclar_tanim, max_tokens=MAX_TOKEN, zaman_asimi=max(30.0, sure_siniri - (time.monotonic() - t0)))
+        # Son (aracsiz nihai rapor) turu kalan butceyle KISITLANMAZ: butce bittiginde kalan ~0'dir, 30 sn'lik tavan 4000 tokenlik raporu yarida kesip 15 dakikalik analizi 502 ile
+        # kaybettirirdi; tur suresi TAMLIFE_YZ_YEREL_SURE'dir. Diger turlar kalan butceyle sinirlidir (en az 30 sn).
+        r = mesaj(mesajlar=mesajlar, sistem=SISTEM, araclar=None if son_tur else araclar_tanim, max_tokens=MAX_TOKEN,
+                  zaman_asimi=None if son_tur else max(30.0, sure_siniri - (time.monotonic() - t0)))  # fmt: skip
         kullanim["tur"] += 1
         kullanim["girdi_token"] += int((r.get("usage") or {}).get("input_tokens") or 0)
         kullanim["cikti_token"] += int((r.get("usage") or {}).get("output_tokens") or 0)

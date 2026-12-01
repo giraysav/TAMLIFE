@@ -135,7 +135,7 @@ Ayarlar `backend/.env` dosyasındadır (**git dışı; asla commit etmeyin, GitH
 
 ```powershell
 cd E:\TAMLIFE\backend
-..\.venv\Scripts\python -m pytest            # ~40 sn, 234 test (tests/)
+..\.venv\Scripts\python -m pytest            # ~40 sn, 247 test (tests/)
 ..\.venv\Scripts\python -m pytest tests_v35  # ~6 dk, v3.5 paketi: 734 geçer, 111 gerekçeli atlanır
 
 cd E:\TAMLIFE\ekran-react
@@ -181,7 +181,7 @@ denetim ağacı, MSSQL kartı, kazanç şeridi, bildirim yanıtı, telif notu gi
 `yonetim-sayfasi`, `tampon`, `temip-atama`, `urun-tutar`, `utilizasyon`, `onedesk-sayfasi`, `radar-sayfasi`, `ekip-ozeti`,
 `cekmece`, `sunum-metin`, ve `index.html`. Ayrıntı: `git log -- ekran-react/dist` (her yama commit iletisinde ne değiştiğini yazar).
 
-Elle yazılmış dosyalar (`rapor-trafik.js`, `topo-harita.js`, `veri-ozeti.js`, `util-puanlama.js`, `util-model.js`, `tr-iller.json`, ECharts ve
+Elle yazılmış dosyalar (`rapor-trafik.js`, `telif.js`, `yz-analiz.js`, `topo-harita.js`, `veri-ozeti.js`, `util-puanlama.js`, `util-model.js`, `tr-iller.json`, ECharts ve
 görseller) `public/` altındadır; derleme onları `dist/`'e aynen kopyalar.
 
 Utilizasyon > **Excel Modeli** ve **Kapasite Modeli** sekmeleri (2026-11-28, DEMO): `util-model.js` ekranları çizer; uçlar `GET /api/v1/skor/model` (canlı veriyle
@@ -192,13 +192,18 @@ TAM doluluğu ve en az taşımalı dengeleme önerisi; `app/skor/kapasite.py`) v
 Müşteri kartındaki **✦ YZ ile analiz et** ve Müşteri Yönetimi sayfasındaki **✦ YZ ile portföy analizi** düğmeleri sağdan bir panel açar. Analiz, panelin **salt okunur
 araçlarıyla** (`app/yz/araclar.py`: portföy, müşteri listesi/detayı, kayıt trendi, CI ve kategori kırılımı, açık kayıtlar, erken uyarı, ekip yükü, devre performansı)
 yapılır ve Özet / Bulgular / Riskler / Öneriler / Eksik veri raporu üretir. Kullanıcı yalnız kendi görebildiği kartlarla çalışır; analiz arka planda koşar, geçmiş
-`yz_analiz` tablosundadır (migration 0037). İki mod vardır (`TAMLIFE_YZ_AJAN_MODU`):
+`yz_analiz` tablosundadır (migration 0037; odak notu yoksa satır "Alfa Holding analizi" / "Portföy analizi" diye etiketlenir). Araçlar çatı müşteriyi **iştirakleriyle birlikte** okur:
+iştirak seçilirse analiz çatı düzeyinde yapılır, ama yalnızca çatı da kullanıcıya görünüyorsa (sorumlusu, yönetici, modül sorumlusu); çatısı başkasının olan iştirağın sahibi 403 alır
+(çatıyı zorla görünür kılmak kardeş iştiraklerin verisini sızdırırdı; `araclar.analiz_cati`). İki mod vardır (`TAMLIFE_YZ_AJAN_MODU`):
 
 - **`hizli` (varsayılan, bu sunucu için):** **kural tabanlı bulgu motoru** (`app/yz/bulgu.py`) araçları sabit planla kendisi çağırır ve eşiklerle yorumlar: trend ivmesi
-  (son 6 takvim ayı, kaydı olmayan aylar 0; tamamlanmamış ay sayılmaz; sıfır tabanlı sıçrama yakalanır), tek CI'da yoğunlaşma, kapanma süresi uzaması, kayıt birikimi, mesai dışı
+  (son 6 takvim ayı, kaydı olmayan aylar 0; tamamlanmamış ay sayılmaz; sıfır tabanlı sıçrama yakalanır; pencere öncesi açılıp şimdi kapanan eski kayıtlar "kapanan"a yazılır, eski kayıt
+  temizliği birikim gibi görünmez), tek CI'da yoğunlaşma (en az 3 farklı CI; konumu boş kayıtlar CI sayılmaz), kapanma süresi uzaması, kayıt birikimi, mesai dışı
   yoğunluk, uzun süredir açık kayıtlar (eşikler **gerçek yaş dağılımına** göre: şikayet 7 gün orta / 14 gün yüksek; talep 14 gün düşük / 60 gün orta; alarm yaşa değil **birikimin büyüklüğüne**:
   ≥10 açık alarm düşük, ≥100 orta; yalnız şikayet "yüksek" olabilir), devre erişilebilirliği / paket kaybı (her devrenin en güncel ayı),
-  erken uyarı, aylık rapor (ayın ilk 12 günü 2 ay öncesi beklenir), portföy sırası, ekip yükü. Rapor **1-3 sn'de, modelsiz** hazırdır; her bulgu sayıyı ve okunur kaynak adını
+  erken uyarı, aylık rapor (ayın ilk 12 günü 2 ay öncesi beklenir), portföy sırası ("ilk 5" bulguları yalnız ≥20 müşterilik portföyde; erken uyarı seviyesi "normal" olan müşteri "en riskli"
+  sayılmaz), ekip yükü. Açık kayıt sayısı çatı + iştiraklerin kayıtlarından sayılır (çatının kendi sayacı değil). Devre bulguları müşteri başına en kötü 3'tür; kesilen ve değerlendirilmeyen
+  (ilk 12) devreler **Eksik veri**'ye yazılır. Rapor **1-3 sn'de, modelsiz** hazırdır; her bulgu sayıyı ve okunur kaynak adını
   gösterir; araç hata verirse "bulgu yok / normal" denmez, **Eksik veri**'ye yazılır. Eşikler kalibre edilmemiştir (kodda gerekçeleriyle; 2026-12-01'de 193 müşteriyle canlı
   veride tarandı). **Model yorumu** (`app/yz/hizli.py`) yalnız kullanıcı isteyince eklenir: yüksek/orta bulguların kısa özeti yerel modele verilir, 3-4 cümlelik yönetici yorumu
   gelir; arka planda koşar, rapor beklemeden okunur, iptal edilebilir ve **kuyruğa girer**: tek yuvalı model olduğundan aynı anda tek yorum, en çok 3 bekleyen, kullanıcı başına
@@ -229,8 +234,10 @@ TAMLIFE_YZ_YORUM_TAHMIN_SN=660
 ```
 (`YEREL_SURE`: 4B yorum ~11 dk sürer, varsayılan 600 sn yetmez. `YORUM_TAHMIN_SN`: ölçüm birikene dek arayüzde gösterilen tahmin. Daha hızlı / hafif seçenek için 2B: model adı `qwen3.5-2b`,
 dosya `Qwen3.5-2B-Q4_K_M.gguf`, süre ~240 sn, kalite zayıf.)
-`UYGULAMA` + `MODEL_DOSYASI` ayarlıysa **uygulamayı panel yönetir** (`app/yz/yerel_sunucu.py`): yorum istenince başlatır (model yüklenmesi ~10-60 sn), `TAMLIFE_YZ_BOSTA_DK`
-(varsayılan 10) dakika boşta kalınca kapatır. **En düşük işlemci önceliği (Idle)**: panel süreci servis sarmalayıcısı tarafından zaten BelowNormal çalıştırılır, model aynı seviyede olsaydı
+`UYGULAMA` + `MODEL_DOSYASI` ayarlıysa **uygulamayı panel yönetir** (`app/yz/yerel_sunucu.py`): her model isteğinden önce (`saglayici.mesaj`: yorum, ajan ve senkron çağrılar için aynı yol)
+hazırlar, kapalıysa başlatır (model yüklenmesi ~10-60 sn), `TAMLIFE_YZ_BOSTA_DK` (varsayılan 10) dakika boşta kalınca kapatır. Önbellek isabetinde ve iptal edilmiş işte model başlatılmaz.
+İptal, panelin başlattığı uygulamayı kapatır (başka istek de kullanıyorsa dokunmaz); kapatılamazsa (Ollama, uzak makine) yorum yuvası istek bitene dek dolu kalır. Arayüzde çekmece, çalışan
+analiz / yorum varken kapatılırsa onay ister ve işi iptal eder (kimsenin izlemediği yorum tek yuvalı modeli dakikalarca tutmasın). **En düşük işlemci önceliği (Idle)**: panel süreci servis sarmalayıcısı tarafından zaten BelowNormal çalıştırılır, model aynı seviyede olsaydı
 panelle eşit yarışırdı (2026-12-01'de ağır işler canlı paneli aç bırakıp erişilemez yaptı); Idle ile model yalnız boş işlemciyi kullanır, `-t 3` iş parçacığı (`TAMLIFE_YZ_YEREL_IPLIK`), `-c 2048` bağlam
 (`TAMLIFE_YZ_YEREL_BAGLAM`), tek yuva, prompt önbelleği; Windows iş nesnesiyle panel kapanırsa uygulama da kapanır, yetim kalmaz. Günlük: `var\yz\llama-server.log`.
 İki yol ayarlı değilse (Ollama, LM Studio, başka makine) panel hiçbir şey başlatmaz, yalnız adrese bağlanır. Diğer ayarlar: `TAMLIFE_YZ_YEREL_ANAHTAR`,

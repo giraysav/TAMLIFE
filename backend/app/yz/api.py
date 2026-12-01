@@ -21,17 +21,16 @@ from app import musteri_alani
 from app.audit import audit_log
 from app.db import get_db
 from app.deps import require_user
-from app.musteri import servis as musteri_servis
 from app.ortak import KimlikTipi, ok
 from app.session import Principal
-from app.yz import isler, saglayici, yerel_sunucu
+from app.yz import araclar, isler, saglayici, yerel_sunucu
 
 router = APIRouter(prefix="/api/v1/yz", tags=["yz"])
 
 
 class AnalizGovde(BaseModel):
     soru: str = Field(default="", max_length=2000)  # hizli modda istege bagli odak notu; ajan modunda en az 5 karakter (isler.baslat denetler)
-    musteri_id: int | None = None
+    musteri_id: KimlikTipi | None = None  # sinir disi deger veritabanina varmadan 422 (db.get'e dev tamsayi gitmez)
     yorum: bool | None = None  # hizli mod: model yorumu istensin mi (verilmezse TAMLIFE_YZ_YORUM varsayilani; yorum kapaliysa her zaman hayir)
 
 
@@ -47,7 +46,7 @@ def durum(user: Principal = Depends(require_user)) -> dict:
 @router.post("/analiz")
 def analiz_baslat(govde: AnalizGovde, user: Principal = Depends(require_user), db: Session = Depends(get_db)) -> dict:
     if govde.musteri_id is not None:
-        musteri_servis.musteri_getir(db, user, govde.musteri_id)  # gorunmeyen kart 404 (varligi sizdirilmaz)
+        araclar.analiz_cati(db, user, govde.musteri_id)  # gorunmeyen kart 404 (varligi sizdirilmaz); istirak secildiyse catisi da gorunmeli (403)
     is_id = isler.baslat(user, govde.soru.strip(), govde.musteri_id, musteri_alani.secili(), yorum=govde.yorum)
     _denetim(user, "yz.analiz_baslat", f"is={is_id} musteri={govde.musteri_id} mod={saglayici.veri_modu()} analiz={saglayici.ajan_modu()} yorum={govde.yorum}")
     return ok({"id": is_id})

@@ -7,7 +7,8 @@
    "TEAM-TAM" uzerine gelince (klavye odagi ya da dokunma ile de) proje ekibi, rolleri ve "Panel tasarimi tamamen yapay zeka ile, Turkcell SAKA
    platformu kullanilarak gelistirilmistir" notu gosterilir; "Turkcell SAKA" https://saka.turkcell.com.tr adresine baglidir. Ogeler panelin buyuk harf kuralindan (src/lib/buyuk-harf.ts) data-harf-koru ile muaftir: marka
    yazimi, e-posta adresi ve Turkce karakterli adlar yazildigi gibi gorunur (kuraldan vazgecmek icin yalniz o ozniteligi kaldirmak yeter).
-   React'tan bagimsiz: sonradan eklenen isaretli ogeler izlenir, dil (html lang) degisince yeniden doldurulur. Ekip bilgisi yalniz bu dosyadadir. */
+   React'tan bagimsiz: sonradan eklenen isaretli ogeler izlenir, dil (html lang) degisince yeniden doldurulur; dar kapta (yan menu) yazi iki satir kalacak sekilde kucultulur.
+   Arayuzdeki ekip bilgisi yalniz bu dosyadadir (NOTICE ve README'deki liste belge kopyasidir; ekip degisince ucu birlikte guncellenir). */
 (function () {
   "use strict";
   var C = { derin: "#0b1f4d", kart: "#12306e", cizgi: "#2f56b3", sari: "#ffc72c", soluk: "#c7d2fe" };
@@ -47,7 +48,7 @@
   }
 
   // --- ekip karti (tek ornek, govdeye sabit konumlu: yan menunun tasma / kirpmasindan etkilenmez) ------------------------------------------------
-  var kart = null, acikBag = null, gizleZamani = null;
+  var kart = null, acikBag = null, gizleZamani = null, sessiz = false; // sessiz: odagi koda geri verirken focus olayi karti yeniden acmasin
   function kartiKur(m) {
     var k = el("div", "position:fixed;left:0;top:0;z-index:2147483600;width:min(440px,calc(100vw - 16px));box-sizing:border-box;padding:14px 14px 12px;border-radius:14px;" +
       "background:" + C.derin + ";color:#fff;border:1px solid " + C.cizgi + ";box-shadow:0 18px 40px rgba(0,0,0,.45);text-align:center;line-height:1.35;font-family:inherit;" +
@@ -73,6 +74,8 @@
     not.appendChild(document.createTextNode(m.yz[2]));
     k.appendChild(not);
     k.addEventListener("mouseenter", iptalGizle); k.addEventListener("mouseleave", planlaGizle);
+    // klavye: odak kartin icindeki baglantilara gecebilir; karttan baska yere cikinca kapanir (kart icinde / etikete donuste kapanmaz)
+    k.addEventListener("focusout", function (e) { if (e.relatedTarget && (k.contains(e.relatedTarget) || e.relatedTarget === acikBag)) return; planlaGizle(); });
     return k;
   }
   function konumla(bag) {
@@ -94,16 +97,41 @@
   }
   function gizle() {
     iptalGizle();
+    var bag = acikBag, icte = !!(kart && kart.contains(document.activeElement)); // odak kartin icindeyken kapanirsa kaybolmasin: etikete don
     if (kart && kart.parentNode) kart.parentNode.removeChild(kart);
-    if (acikBag) acikBag.setAttribute("aria-expanded", "false");
+    if (bag) bag.setAttribute("aria-expanded", "false");
     kart = null; acikBag = null;
+    if (bag && icte) { sessiz = true; try { bag.focus({ preventScroll: true }); } finally { sessiz = false; } }
   }
   function iptalGizle() { if (gizleZamani) { clearTimeout(gizleZamani); gizleZamani = null; } }
-  function planlaGizle() { iptalGizle(); gizleZamani = setTimeout(gizle, 180); } // imlec ile karta gecmeye zaman tanir
+  // imlec ile karta gecmeye zaman tanir; imlec hala kartin uzerindeyse ya da odak kartin icindeyse kapanmaz
+  function planlaGizle() { iptalGizle(); gizleZamani = setTimeout(function () { gizleZamani = null; if (kart && (kart.matches(":hover") || kart.contains(document.activeElement))) return; gizle(); }, 180); }
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") gizle(); });
   document.addEventListener("pointerdown", function (e) { if (acikBag && !(kart && kart.contains(e.target)) && !acikBag.contains(e.target)) gizle(); });
   window.addEventListener("resize", gizle);
   window.addEventListener("scroll", gizle, true);
+
+  // --- dar kapta sigdirma ---------------------------------------------------------------------------------------------------------------------
+  // Yan menu alt bilgisi dar (w-64): "TEAM-TAM at Turkcell Superonline · Tüm hakları saklıdır." orada 11px kalin yazida sigmaz ve basi / sonu "·" ile istenmeyen
+  // 3. satira kirilirdi (2026-12-01 Edge'de olculdu: ~300 px gerek, 252 px var). Yazi, en uzun satir sigana dek KUCULTULUR (en az 8px); o da yetmezse satir kirilir.
+  var izlenen = [], sigPlan = 0;
+  function sigdir(p) {
+    if (!p.isConnected) return;
+    p.style.fontSize = "";
+    var cs = window.getComputedStyle(p), px = parseFloat(cs.fontSize), alan = p.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), gerek = 0;
+    if (!(alan > 0) || !(px > 0)) return; // gizli / olculemiyor: gorununce yeniden denenir (resize, yazi tipi yuklenmesi)
+    Array.prototype.forEach.call(p.children, function (s) {
+      var eski = s.style.cssText; s.style.cssText += ";display:inline-block;white-space:nowrap";
+      gerek = Math.max(gerek, s.getBoundingClientRect().width); s.style.cssText = eski;
+    });
+    if (gerek > alan) p.style.fontSize = Math.max(8, Math.floor(px * alan / gerek * 10) / 10) + "px";
+  }
+  function sigdirPlanla() {
+    if (sigPlan) return;
+    sigPlan = window.requestAnimationFrame(function () { sigPlan = 0; izlenen = izlenen.filter(function (p) { return p.isConnected; }); izlenen.forEach(sigdir); });
+  }
+  window.addEventListener("resize", sigdirPlanla);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(sigdirPlanla); // yazi tipi yuklenince olculer degisir
 
   // --- telif satiri ---------------------------------------------------------------------------------------------------------------------------
   function doldur(p) {
@@ -111,17 +139,23 @@
     gizle();
     p.textContent = "";
     var bag = el("span", "cursor:help;font-weight:900;border-bottom:1px dotted currentColor;outline:none;white-space:nowrap", ANAHTAR);
-    bag.tabIndex = 0; bag.setAttribute("role", "button"); bag.setAttribute("aria-haspopup", "dialog"); bag.setAttribute("aria-expanded", "false"); bag.setAttribute("aria-label", m.ipucu);
+    bag.tabIndex = 0; bag.setAttribute("role", "button"); bag.setAttribute("aria-haspopup", "dialog"); bag.setAttribute("aria-expanded", "false"); bag.setAttribute("aria-label", ANAHTAR + " · " + m.ipucu); // erisilebilir ad gorunen metni icerir
     bag.addEventListener("mouseenter", function () { goster(bag); });
     bag.addEventListener("mouseleave", planlaGizle);
-    bag.addEventListener("focus", function () { bag.style.boxShadow = "0 0 0 2px " + C.sari; goster(bag); });
-    bag.addEventListener("blur", function () { bag.style.boxShadow = "none"; planlaGizle(); });
-    bag.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); if (acikBag === bag && kart && kart.parentNode) gizle(); else goster(bag); });
-    bag.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (acikBag === bag && kart && kart.parentNode) gizle(); else goster(bag); } });
+    bag.addEventListener("focus", function () { bag.style.boxShadow = "0 0 0 2px " + C.sari; if (!sessiz) goster(bag); });
+    bag.addEventListener("blur", function (e) { bag.style.boxShadow = "none"; if (kart && e.relatedTarget && kart.contains(e.relatedTarget)) return; planlaGizle(); });
+    // tiklama / Enter / Bosluk YALNIZ acar: fare uzerindeyken zaten acilan karti kapatmaz, dokunmatikte ilk dokunus karti gosterir. Kapatma: Esc, kart disina tiklama, imlec / odak ayrilinca
+    bag.addEventListener("click", function (e) { e.preventDefault(); e.stopPropagation(); goster(bag); });
+    bag.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goster(bag); }
+      else if (e.key === "Tab" && !e.shiftKey && kart && acikBag === bag) { var ilk = kart.querySelector("a"); if (ilk) { e.preventDefault(); ilk.focus(); } } // klavye kullanicisi kartin baglantilarina (Superonline, SAKA) ulasir
+    });
     // iki ortali satir: "© TAMLife 2026 · Giray Sav" / "TEAM-TAM at Turkcell Superonline · Tüm hakları saklıdır."
     p.appendChild(satir("© ", baglanti(MARKA, "mailto:" + EPOSTA, { ipucu: m.eposta }), " · " + KISI));
     p.appendChild(satir(bag, " at ", baglanti(KURUM, SUPERONLINE_ADRESI, { disSekme: true }), " · " + m.haklar));
     p.setAttribute("data-tl-hazir", d);
+    if (izlenen.indexOf(p) < 0) izlenen.push(p);
+    sigdirPlanla();
   }
   function tara() {
     var d = dil(), liste = document.querySelectorAll("[data-tl-telif]");

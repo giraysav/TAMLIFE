@@ -9,8 +9,7 @@ from datetime import date
 from typing import ClassVar
 
 import pytest
-from conftest import kayit_ekle
-from sqlalchemy import update
+from conftest import kayit_ekle, musteri_ekle
 from test_yz import _baglam, _veri
 
 from app.db import oturum
@@ -89,6 +88,12 @@ def test_ci_kurali_tek_ci_yogunlasmasi_ve_kucuk_orneklem():
     orta = bulgu.ci_kurali({"toplam_kayit": 30, "farkli_ci": 6, "ci": [{"ci": "CI-01", "adet": 10, "pay": 0.33}, {"ci": "CI-02", "adet": 8, "pay": 0.27}, {"ci": "CI-03", "adet": 7, "pay": 0.25}]})
     assert _basliklar(orta) == ["Kayıtlar birkaç CI'da toplanıyor"]
     assert bulgu.ci_kurali({"toplam_kayit": 0, "ci": []}) == []
+    # 'yogunlasma' karsilastirma ister: 1-2 CI'li musteride tek CI'nin payi zaten >= %50 (tek devrenin alarmlari ondan gelir) -> bulgu yok
+    assert bulgu.ci_kurali({**ci, "farkli_ci": 2, "ci": ci["ci"][:2]}) == [] and bulgu.ci_kurali({**ci, "farkli_ci": 1, "ci": ci["ci"][:1]}) == []
+    # konumu bos kayitlar ('—') CI sayilmaz: en kalabalik grup '—' olsa da CI yogunlasmasi gibi raporlanmaz
+    bos = {"toplam_kayit": 40, "farkli_ci": 3, "ci": [{"ci": "—", "adet": 30, "pay": 0.75}, {"ci": "CI-01", "adet": 5, "pay": 0.125}, {"ci": "CI-02", "adet": 3, "pay": 0.075}, {"ci": "CI-03", "adet": 2, "pay": 0.05}]}
+    assert bulgu.ci_kurali(bos) == []
+    assert "kadarı tek CI'dan geliyor" in b[0].kanit and "3 farklı CI içinde" in b[0].kanit  # %90'i degil: sayiya gore ek (ı/i/ü/u) degisir, 'kadarı' sabit
 
 
 def test_kategori_kurali_tek_kategori_bilgi_tasimaz():
@@ -103,28 +108,29 @@ def test_kategori_kurali_tek_kategori_bilgi_tasimaz():
 def test_acik_kayit_kurali_gercek_yas_dagilimina_gore_esikler_talep_ve_alarm_yuksek_olmaz():
     """2026-12-01 gercek yas dagilimi (musteri ailesi basina en eski acik kayit): sikayet ortanca 3,7 gun; talep ortanca 32 gun, %33'u >= 180 gun; alarm ortanca 129 gun."""
 
-    def acik(**turler):
-        return {t: {"en_eski_acik_kayitlar": [{"tur": t, "yas_gun": y, "kategori": "X", "ci": "CI-01"} for y in yaslar]} for t, yaslar in turler.items()}
+    def acik(sayac=None, **turler):
+        """acik_kayitlar araci ciktisi: en eski kayitlar + ailenin turlere gore TOPLAM acik sayisi (sayac verilmezse toplam yok)."""
+        return {t: {"toplam_acik": {t: sayac[t]} if sayac and t in sayac else {}, "en_eski_acik_kayitlar": [{"tur": t, "yas_gun": y, "kategori": "X", "ci": "CI-01"} for y in yaslar]} for t, yaslar in turler.items()}
 
     sayac = {"alarm": 581, "sikayet": 13, "talep": 0}
-    y = bulgu.acik_kurali(acik(sikayet=(20, 3)), sayac)
+    y = bulgu.acik_kurali(acik(sayac, sikayet=(20, 3)))
     assert _basliklar(y) == ["Uzun süredir açık şikayet kayıtları"] and y[0].seviye == "yuksek" and "20 gündür" in y[0].kanit
-    assert "incelenen en eski 2 açık şikayet kaydın 1'i 7 günden eski" in y[0].kanit and "Toplam açık şikayet: 13." in y[0].kanit  # liste sinirli: toplam sayac ayri verilir
-    assert bulgu.acik_kurali(acik(sikayet=(9,)), None)[0].seviye == "orta" and bulgu.acik_kurali(acik(sikayet=(3, 6)), sayac) == [] and bulgu.acik_kurali({}, sayac) == []
+    assert "incelenen en eski 2 açık şikayet kaydından 1 tanesi 7 günden eski" in y[0].kanit and "Toplam açık şikayet: 13." in y[0].kanit  # liste sinirli: toplam ayri verilir
+    assert bulgu.acik_kurali(acik(sikayet=(9,)))[0].seviye == "orta" and bulgu.acik_kurali(acik(sayac, sikayet=(3, 6))) == [] and bulgu.acik_kurali({}) == []
     # talep: haftalar surer, eskiler yaygin -> 14 gun dusuk, 60 gun orta, ASLA yuksek (14 gunde 43 musteri yuksek cikiyordu)
-    assert bulgu.acik_kurali(acik(talep=(9,)), None) == [] and bulgu.acik_kurali(acik(talep=(20,)), None)[0].seviye == "dusuk"
-    t = bulgu.acik_kurali(acik(talep=(272,)), {"talep": 1})
+    assert bulgu.acik_kurali(acik(talep=(9,))) == [] and bulgu.acik_kurali(acik(talep=(20,)))[0].seviye == "dusuk"
+    t = bulgu.acik_kurali(acik({"talep": 1}, talep=(272,)))
     assert t[0].seviye == "orta" and "Toplam açık talep: 1." in t[0].kanit
     # alarm: yas degil BIRIKIMIN BUYUKLUGU (alarmlar neredeyse hic kapanmaz; ortanca en eski yas 129 gun)
-    a = bulgu.acik_kurali(acik(alarm=(240, 100)), sayac)
+    a = bulgu.acik_kurali(acik(sayac, alarm=(240, 100)))
     assert _basliklar(a) == ["Çok sayıda kapanmamış alarm"] and a[0].seviye == "orta" and "581 açık alarm var" in a[0].kanit and "kapatın" in a[0].eylem
-    assert bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 1}) == []  # tek eski alarm: gurultu (gercek veride musteri 9)
-    assert bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 12})[0].seviye == "dusuk"
-    assert bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 99})[0].seviye == "dusuk" and bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 100})[0].seviye == "orta"
-    assert bulgu.acik_kurali(acik(alarm=(20,)), {"alarm": 500}) == []  # 30 gunden genc birikim alarm hijyeni degil
-    karma = bulgu.acik_kurali(acik(sikayet=(15,), talep=(70,), alarm=(300,)), sayac)  # her tur ayri bulgu; alarmlar sikayet / talebi gizlemez
+    assert bulgu.acik_kurali(acik({"alarm": 1}, alarm=(129,))) == []  # tek eski alarm: gurultu (gercek veride musteri 9)
+    assert bulgu.acik_kurali(acik({"alarm": 12}, alarm=(129,)))[0].seviye == "dusuk"
+    assert bulgu.acik_kurali(acik({"alarm": 99}, alarm=(129,)))[0].seviye == "dusuk" and bulgu.acik_kurali(acik({"alarm": 100}, alarm=(129,)))[0].seviye == "orta"
+    assert bulgu.acik_kurali(acik({"alarm": 500}, alarm=(20,))) == []  # 30 gunden genc birikim alarm hijyeni degil
+    karma = bulgu.acik_kurali(acik(sayac, sikayet=(15,), talep=(70,), alarm=(300,)))  # her tur ayri bulgu; alarmlar sikayet / talebi gizlemez
     assert [(b.baslik, b.seviye) for b in karma] == [("Uzun süredir açık şikayet kayıtları", "yuksek"), ("Uzun süredir açık talep kayıtları", "orta"), ("Çok sayıda kapanmamış alarm", "orta")]
-    assert all(b.seviye != "yuksek" for b in bulgu.acik_kurali(acik(talep=(400,), alarm=(400,)), {"alarm": 5000, "talep": 50}))  # talep ve alarm hicbir kosulda yuksek degil
+    assert all(b.seviye != "yuksek" for b in bulgu.acik_kurali(acik({"alarm": 5000, "talep": 50}, talep=(400,), alarm=(400,))))  # talep ve alarm hicbir kosulda yuksek degil
 
 
 def test_devre_kurali_erisilebilirlik_ve_paket_kaybi_oran_olarak():
@@ -155,9 +161,9 @@ def test_devre_kurali_tum_devreleri_tarar_ayni_devreyi_tekrarlamaz_kismi_ayi_ve_
     # erisilebilirlik %0 ama paket kaybi dusuk: tam kesinti ile celisir -> 'yuksek kesinti' degil 'olcum tutarsiz' (gercek veride CI %0 / kayip %4 / 395 saat)
     t = bulgu.devre_kurali({"olcumler": [o("CI-02", "2026-11", 0.0, 0.04, 395)]})
     assert _basliklar(t) == ["Devre ölçümü tutarsız"] and t[0].seviye == "orta" and "%4" in t[0].kanit
-    # en kotu 3 bulgu, siddete gore
+    # TUM bulgular doner (sessizce kesilmez): siddete gore, esit siddette en dusuk erisilebilirlik once; gosterilecek sayiyi musteri_analizi sinirlar ve kesileni bildirir
     cok = bulgu.devre_kurali({"olcumler": [o("A", "2026-11", 0.998), o("B", "2026-11", 0.98), o("C", "2026-11", 0.9985), o("D", "2026-11", 0.97)]})
-    assert len(cok) == 3 and cok[0].seviye == "yuksek" and {"B", "D"} <= {x.kanit.split(" ")[0] for x in cok}
+    assert [x.kanit.split(" ")[0] for x in cok] == ["D", "B", "A", "C"] and [x.seviye for x in cok] == ["yuksek", "yuksek", "orta", "orta"]
 
 
 def test_detay_kurali_erken_uyari_ve_onceki_ay_raporu():
@@ -200,7 +206,18 @@ def test_portfoy_kurali_en_riskli_ve_alarm_siralamasi():
     assert _basliklar(b) == ["Portföyün en riskli müşterilerinden", "Açık alarm sayısında portföyün ilk 5'inde"] and "2. sırada" in b[1].kanit
     assert bulgu.portfoy_kurali("Musteri-77", ozet, liste) == []
     az = {"satirlar": [{"musteri": "Musteri-08", "acik": {"alarm": 2}}, {"musteri": "Musteri-03", "acik": {"alarm": 0}}]}
-    assert bulgu.portfoy_kurali("Musteri-03", {"musteri": 11, "en_riskli": []}, az) == []  # 0 acik alarmla "portfoyde 2. sirada" demek anlamsiz (gercek veride cikti)
+    assert bulgu.portfoy_kurali("Musteri-03", {"musteri": 25, "en_riskli": []}, az) == []  # 0 acik alarmla "portfoyde 2. sirada" demek anlamsiz (gercek veride cikti)
+    # kucuk portfoyde herkes ilk 5'tedir: hicbir 'ilk 5' bulgusu uretilmez
+    assert bulgu.portfoy_kurali("Musteri-03", {**ozet, "musteri": bulgu.PORTFOY_EN_AZ - 1}, liste) == [] and len(bulgu.portfoy_kurali("Musteri-03", {**ozet, "musteri": bulgu.PORTFOY_EN_AZ}, liste)) == 2
+    # erken uyari seviyesi 'normal' (puan 1-14) en riskli sayilmaz; 'izleme' dusuk, 'yuksek' orta; seviye okunur adla yazilir (yuksek degil yüksek)
+    def riskli(puan, seviye):
+        return {"musteri": 191, "en_riskli": [{"musteri": "Musteri-03", "puan": puan, "seviye": seviye}]}
+
+    assert bulgu.portfoy_kurali("Musteri-03", riskli(3, "normal"), {"satirlar": []}) == []
+    izle = bulgu.portfoy_kurali("Musteri-03", riskli(20, "izle"), {"satirlar": []})
+    assert [(x.seviye, "(izleme)" in x.kanit) for x in izle] == [("dusuk", True)]
+    yuksek = bulgu.portfoy_kurali("Musteri-03", riskli(40, "yuksek"), {"satirlar": []})
+    assert [(x.seviye, "(yüksek)" in x.kanit) for x in yuksek] == [("orta", True)]
 
 
 def _arac_taklidi(monkeypatch, cevaplar):
@@ -270,6 +287,43 @@ def test_portfoy_analizi_personel_yuku_ve_eksik_listeler(monkeypatch):
     assert z.ozet_satiri == "12 müşteri; eşiği aşan portföy bulgusu yok." and not z.bulgular
 
 
+def test_portfoy_analizi_ilk_5_toplanmasi_kucuk_portfoyde_aranmaz_seviye_okunur_adla_yazilir(monkeypatch):
+    class B:
+        bugun = date(2026, 12, 1)
+
+    liste = {"satirlar": [{"musteri": f"Musteri-0{n}", "acik": {"alarm": 18}} for n in range(1, 6)] + [{"musteri": "Musteri-06", "acik": {"alarm": 2}}]}  # ilk 5 = 90 / 100 alarm
+    uyari = {"satirlar": [{"musteri": "Musteri-02", "puan": 70, "seviye": "kritik"}, {"musteri": "Musteri-05", "puan": 40, "seviye": "yuksek"}, {"musteri": "Musteri-06", "puan": 20, "seviye": "izle"}]}
+
+    def calistir(musteri):
+        ozet = {"musteri": musteri, "erken_uyari": {"kritik": 1, "yuksek": 1}, "acik": {"alarm": 100}, "en_riskli": []}
+        _arac_taklidi(monkeypatch, {"portfoy_ozeti": ozet, "erken_uyari_listesi": uyari, "musteri_listesi": liste, "ekip_yuku": {"ekip": {"tam": 2}, "tamlar": []}})
+        return bulgu.portfoy_analizi(B())
+
+    buyuk = calistir(bulgu.PORTFOY_EN_AZ)
+    toplanma = next(x for x in buyuk.bulgular if x.baslik == "Açık alarmlar birkaç müşteride toplanıyor")
+    assert "%90 kadarı ilk 5 müşteride" in toplanma.kanit
+    kucuk = calistir(bulgu.PORTFOY_EN_AZ - 1)  # 19 musterilik portfoyde ilk 5'in payi zaten buyuk: bulgu uretilmez
+    assert "Açık alarmlar birkaç müşteride toplanıyor" not in _basliklar(kucuk.bulgular)
+    erken = next(x for x in kucuk.bulgular if "erken uyarılı" in x.baslik)  # seviye ham kod degil okunur ad: 'yuksek' / 'izle' degil
+    assert "(puan 40, yüksek)" in erken.kanit and "(puan 20, izleme)" in erken.kanit and "yuksek" not in erken.kanit and "izle)" not in erken.kanit
+
+
+def test_devre_bulgulari_musteri_basina_ile_sinirlanir_kesilen_ve_degerlendirilmeyen_devreler_eksik_veriye_yazilir(monkeypatch):
+    def o(ci, e):
+        return {"ci": ci, "donem": "2026-11", "erisilebilirlik": e, "paket_kaybi": 0.0, "olcum_saati": 600}
+
+    detay = {"musteri": "Musteri-01", "segment": "SA", "skor": 88.0, "skor_kriterleri": [], "acik": {}, "erken_uyari": {}, "rapor_muaf": True, "son_raporlar": []}
+    bos = {"donemler": [], "ci": [], "toplam_kayit": 0, "kategoriler": [], "en_eski_acik_kayitlar": []}
+    dev = {"devre_sayisi": 15, "olcumler": [o("A", 0.998), o("B", 0.98), o("C", 0.9985), o("D", 0.97)]}
+    _arac_taklidi(monkeypatch, {**{k: bos for k in ("kayit_trendi", "ci_kirilimi", "kategori_dagilimi", "acik_kayitlar")}, "musteri_detayi": detay, "devre_performansi": dev,
+                                "portfoy_ozeti": {"musteri": 10, "en_riskli": []}, "musteri_listesi": {"satirlar": []}})
+    s = bulgu.musteri_analizi(_SahteBaglam(), type("C", (), {})())
+    devre = [x for x in s.bulgular if x.kaynak == "devre_performansi"]
+    assert [x.kanit.split(" ")[0] for x in devre] == ["D", "B", "A"]  # en kotu 3, siddete gore
+    assert "4 devre bulgusundan en önemli 3 tanesi gösteriliyor." in s.eksik  # sessizce atilmaz
+    assert "Tanımlı devre sayısı 15; yalnız ilk 12 devre değerlendirildi." in s.eksik
+
+
 def test_rapor_metni_bolumleri_ve_yorum_girdisi_kisaltmasi():
     s = bulgu.Sonuc(kod="Musteri-01", ozet_satiri="Musteri-01: 2 bulgu.")
     s.bulgular = [
@@ -319,6 +373,53 @@ def test_yorum_onbellegi_musteriler_arasi_gercek_ad_sizdirmaz(monkeypatch):
     assert b["yorum"] == "Beta Gıda Sanayi için riskler düşük; izlemeye devam edin." and b["onbellek"] is True and len(cagri) == 1  # model tek kez; ad HER ISTEGIN kendi defteriyle
     assert "Alfa" not in b["yorum"] and "Alfa" not in str(b)
     hizli.onbellegi_temizle()
+
+
+def test_yorum_onbellegi_azami_boyutta_en_eskiyi_atar_ttl_asiminda_siler_bos_yorum_saklanmaz(monkeypatch):
+    from app.yz.takma import Takma
+
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_MODEL", "m")
+    monkeypatch.setattr(hizli, "ONBELLEK_EN_COK", 2)
+    hizli.onbellegi_temizle()
+    cagri: list[int] = []
+    bos = {"acik": False}
+
+    def mesaj(**k):
+        cagri.append(1)
+        return {"content": [] if bos["acik"] else [{"type": "text", "text": "Yorum."}], "usage": {}, "model": "m"}
+
+    def rapor(n):
+        s = bulgu.Sonuc(kod="Musteri-01", ozet_satiri=f"Musteri-01: {n} bulgu.")
+        return hizli.Rapor(sonuc=s, metin="", yorum_girdisi=bulgu.yorum_girdisi(s), takma=Takma("gercek"))
+
+    r1, r2, r3 = rapor(1), rapor(2), rapor(3)
+    for r in (r1, r2, r3):
+        hizli.yorum(r, mesaj=mesaj)
+    assert len(cagri) == 3 and len(hizli._ONBELLEK) == 2  # azami 2: en eski (r1) atildi
+    hizli.yorum(r2, mesaj=mesaj)
+    hizli.yorum(r3, mesaj=mesaj)
+    assert len(cagri) == 3  # r2 ve r3 onbellekte
+    hizli.yorum(r1, mesaj=mesaj)
+    assert len(cagri) == 4  # r1 atilmisti: yeniden sorulur
+    for k, (z, h) in list(hizli._ONBELLEK.items()):
+        hizli._ONBELLEK[k] = (z - hizli.ONBELLEK_TTL_SN - 5, h)  # tum kayitlar zaman asimina ugradi
+    hizli.yorum(r3, mesaj=mesaj)
+    assert len(cagri) == 5 and len(hizli._ONBELLEK) == 1  # eskiler silindi, yeniden soruldu
+    bos["acik"] = True
+    bos_sonuc = hizli.yorum(rapor(9), mesaj=mesaj)
+    assert bos_sonuc["yorum"] == "" and len(hizli._ONBELLEK) == 1  # bos yorum onbellege girmez (sonraki istek yeniden sorar)
+    hizli.onbellegi_temizle()
+
+
+def test_coz_ip_eposta_telefon_kodlari_ve_taninmayan_yazimlar_yorumu_dusurmez():
+    from app.yz.takma import Takma
+
+    t = Takma("gercek")
+    ip, ep, tel = t.kod("IP", "10.1.2.3", "10.1.2.3"), t.kod("EPOSTA", "a@b.com", "a@b.com"), t.kod("TEL", "5551112233", "555 111 22 33")
+    assert t.coz(f"{ip}, {ep} ve {tel}") == "10.1.2.3, a@b.com ve 555 111 22 33"
+    assert t.coz("İP-01 / Eposta-01 / TEL-01") == "10.1.2.3 / a@b.com / 555 111 22 33"  # kucuk modelin Turkcelestirdigi yazimlar da geri konur
+    assert t.coz("Muſteri-01 ve Tam-09 kodları") == "Muſteri-01 ve Tam-09 kodları"  # tanimsiz yazim ya da bilinmeyen kod: KeyError yok, metin aynen kalir
 
 
 def test_saglayici_iptal_edilen_istegi_yeniden_denemez_ve_durum_ag_yoklamasi_yapmaz(monkeypatch):
@@ -385,14 +486,14 @@ def test_bilinmeyen_sayilar_uydurmayi_yakalar():
 def test_musteri_analizi_gercek_veriyle_kanitli_bulgu_uretir():
     _, _, alfa, _, _ = _veri()
     kayit_ekle(alfa, "alarm", gun_once=40, durum="open", adet=12, ci="nw_li_cust_alfa_01_nw_rt_ne80", kategori="AVAILABILITY")  # eski acik + tek CI'da yogunlasma
-    with oturum() as db:
-        db.execute(update(Customer).where(Customer.id == alfa).values(alarm_count=30))  # sayac kayit_ekle ile guncellenmez: 30 acik alarm (birikim: >= 10 ve en eskisi >= 30 gun)
-        db.commit()
+    kayit_ekle(alfa, "alarm", gun_once=10, durum="closed", adet=1, ci="nw_li_cust_alfa_03_nw_rt_ne10", kategori="AVAILABILITY")  # 3. CI: yogunlasma icin en az 3 farkli CI gerekir
     with oturum() as db:
         s = bulgu.musteri_analizi(_baglam(db), db.get(Customer, alfa))
     basliklar = _basliklar(s.bulgular)
-    assert "Tek CI'da yoğunlaşma (tekrarlayan arıza)" in basliklar and "Çok sayıda kapanmamış alarm" in basliklar  # 30 acik alarm, en eskisi 40 gun: birikim 'dusuk' (>= 100 olsa 'orta')
-    assert next(x for x in s.bulgular if x.baslik.startswith("Çok sayıda kapanmamış")).seviye == "dusuk"
+    # ailenin (cati + istirak) ACIK alarm sayisi kayitlardan: 6 + 12 = 18 (cati sayaci degil), en eskisi 40 gun: birikim 'dusuk' (>= 100 olsa 'orta')
+    assert "Tek CI'da yoğunlaşma (tekrarlayan arıza)" in basliklar and "Çok sayıda kapanmamış alarm" in basliklar
+    birikim = next(x for x in s.bulgular if x.baslik.startswith("Çok sayıda kapanmamış"))
+    assert birikim.seviye == "dusuk" and "18 açık alarm var" in birikim.kanit
     assert s.bulgular[0].seviye == "yuksek" and s.ozet_satiri.startswith("Musteri-01 (SA, Finans, final skor 88)")
     assert [x.seviye for x in s.bulgular] == sorted((x.seviye for x in s.bulgular), key=lambda k: bulgu.SEVIYE_SIRASI[k])  # onem sirasi
     araclar_ = [a["arac"] for a in s.adimlar]
@@ -414,6 +515,22 @@ def test_hizli_analiz_gorunmeyen_kart_404_ve_portfoy_yalniz_gorunenleri_kapsar()
         assert "1 müşteri" in r.metin and "Beta" not in r.metin and r.bulgu_sayisi == len(r.sonuc.bulgular)
         musteri = hizli.analiz(db, tam_a, alfa, mod="gercek")
         assert "Alfa Holding" in musteri.metin and "Musteri-01" in musteri.yorum_girdisi and "Alfa Holding" not in musteri.yorum_girdisi  # modele kod gider, kullaniciya ad
+
+
+def test_hizli_analiz_istirak_secilince_cati_gorunmuyorsa_403_ailenin_baskasina_ait_verisi_analize_girmez():
+    """Yalniz istirak kullanicinin, cati baskasinin ise cati zorla gorunur kilinip ailenin DIGER istiraklerinin verisi analize sokulmamali (eski kod kilardi)."""
+    a, b, alfa, *_ = _veri()
+    enerji = musteri_ekle("Alfa Enerji", sahip=b, ust=alfa)  # cati Alfa tam_a'nin; bu istirak tam_b'nin
+    musteri_ekle("Alfa Telekom", sahip=a, ust=alfa)  # ayni ailede tam_a'nin ikinci istiraki
+    kayit_ekle(enerji, "sikayet", gun_once=20, durum="open", adet=2, kategori="Hat Arizasi")
+    tam_a, tam_b = (Principal(username=ad, role="TeamMember", is_admin=False) for ad in ("tam_a", "tam_b"))
+    with oturum() as db:
+        with pytest.raises(UygulamaHatasi) as e:
+            hizli.analiz(db, tam_b, enerji)
+        assert e.value.kod == 403 and "çatı" in e.value.mesaj
+        for kim, kart in ((tam_a, enerji), (tam_a, alfa), (Principal(username="yonetici", role="admin", is_admin=True), enerji)):  # cati sahibi ve yonetici: aile analizi
+            r = hizli.analiz(db, kim, kart, mod="gercek")
+            assert "Alfa Holding" in r.metin and any(x.baslik.startswith("Uzun süredir açık şikayet") for x in r.sonuc.bulgular)  # istiraktaki acik sikayet aileye dahil
 
 
 # --- yerel uygulama yoneticisi ----------------------------------------------------------------------------------------------------------
@@ -458,6 +575,7 @@ class _Surec:
 
 
 def test_yerel_sunucu_yalniz_ayarliysa_ve_bu_makinedeyse_yonetilir_komut_dogru(ortam, tmp_path):
+    ortam.setattr(yerel_sunucu, "saglikli", lambda *a, **k: False)  # durum() yonetilmeyen uygulama icin ag yoklar: kurumsal agdaki 10.20.30.40'a gercek istek gitmesin
     exe, model = _dosyalar(tmp_path)
     assert yerel_sunucu.yonetiliyor() is False
     ortam.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
@@ -498,6 +616,34 @@ def test_hazirla_baslatir_dusuk_oncelik_saglikli_olunca_doner_ve_durdurur(ortam,
     assert yerel_sunucu.durdur() is True and yerel_sunucu._surec is None and yerel_sunucu.durdur() is False
 
 
+def test_hazirla_iptal_edilmis_isi_ne_yoklar_ne_baslatir_yoklama_sirasinda_gelen_iptal_de_baslatmayi_engeller(ortam, tmp_path):
+    exe, model = _dosyalar(tmp_path)
+    for ad, v in (("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088"), ("TAMLIFE_YZ_YEREL_UYGULAMA", str(exe)), ("TAMLIFE_YZ_YEREL_MODEL_DOSYASI", str(model))):
+        ortam.setenv(ad, v)
+    _Surec.olusanlar = []
+    ortam.setattr(yerel_sunucu.subprocess, "Popen", _Surec)
+    ortam.setattr(yerel_sunucu, "_is_nesnesine_bagla", lambda s: None)
+    ortam.setattr(yerel_sunucu, "_bekciyi_baslat", lambda: None)
+    ortam.setattr(yerel_sunucu.time, "sleep", lambda s: None)
+    yoklama: list[int] = []
+    ortam.setattr(yerel_sunucu, "saglikli", lambda *a, **k: yoklama.append(1) or False)
+    yerel_sunucu.hazirla(bekle=5, iptal=lambda: True)  # zaten iptal: hemen doner
+    assert yoklama == [] and _Surec.olusanlar == [] and yerel_sunucu._surec is None
+    durum = {"iptal": False}
+    ortam.setattr(yerel_sunucu, "saglikli", lambda *a, **k: durum.update(iptal=True) or False)  # yoklama sirasinda iptal gelir (iptal isleyicisi durdur'u zaten cagirmis olabilir)
+    yerel_sunucu.hazirla(bekle=5, iptal=lambda: durum["iptal"])
+    assert _Surec.olusanlar == [] and yerel_sunucu._surec is None  # iptalden sonra yetim uygulama baslatilmaz
+
+
+def test_durdur_baska_istekler_de_kullaniyorsa_dokunmaz_yalniz_iptal_edilenin_istegi_varsa_kapatir(ortam):
+    sahte = _Surec([])
+    yerel_sunucu._surec = sahte
+    with yerel_sunucu.kullanimda(), yerel_sunucu.kullanimda():  # biri iptal edilen isin, digeri baska isin istegi
+        assert yerel_sunucu.durdur(en_cok_kullanan=1) is False and not sahte.durdu and yerel_sunucu._surec is sahte
+    with yerel_sunucu.kullanimda():  # yalniz iptal edilenin kendi istegi
+        assert yerel_sunucu.durdur(en_cok_kullanan=1) is True and sahte.durdu and yerel_sunucu._surec is None
+
+
 def test_hazirla_baslamazsa_ve_yonetilmeyip_ulasilamazsa_sade_502(ortam, tmp_path):
     ortam.setattr(yerel_sunucu, "saglikli", lambda *a, **k: False)
     ortam.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
@@ -519,6 +665,82 @@ def test_hazirla_baslamazsa_ve_yonetilmeyip_ulasilamazsa_sade_502(ortam, tmp_pat
     with pytest.raises(UygulamaHatasi) as e2:
         yerel_sunucu.hazirla(bekle=5)
     assert e2.value.kod == 502 and "başlatılamadı" in e2.value.mesaj and str(model) not in e2.value.mesaj  # yol ve ham hata gosterilmez
+
+
+class _SaglikSunucusu:
+    """Yerel sahte saglik ucu: yol -> durum kodu (verilmeyen yol 404). Gercek HTTP: saglikli()'nin urllib kollari sahtelenmeden sinanir."""
+
+    def __init__(self, kodlar):
+        import http.server
+        import threading
+
+        class Isleyici(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):  # noqa: N802
+                self.send_response(kodlar.get(self.path, 404))
+                self.send_header("content-length", "0")
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+
+        self.sunucu = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Isleyici)
+        self.port = self.sunucu.server_address[1]
+        threading.Thread(target=self.sunucu.serve_forever, daemon=True).start()
+
+    def kapat(self):
+        self.sunucu.shutdown()
+        self.sunucu.server_close()
+
+
+def test_saglikli_yukleniyor_503_ve_sonraki_yol_404_ile_baglanti_hatasi_kollari(ortam):
+    kodlar = {"/health": 200}
+    s = _SaglikSunucusu(kodlar)
+    try:
+        ortam.setenv("TAMLIFE_YZ_YEREL_ADRES", f"http://127.0.0.1:{s.port}/v1")
+        assert yerel_sunucu.saglikli() is True
+        kodlar["/health"] = 503
+        assert yerel_sunucu.saglikli() is False  # model yukleniyor: hazir degil
+        kodlar.update({"/health": 404, "/v1/models": 200})
+        assert yerel_sunucu.saglikli() is True  # Ollama / LM Studio: kokte /health yok, /v1/models var
+        kodlar["/v1/models"] = 500
+        assert yerel_sunucu.saglikli() is False
+    finally:
+        s.kapat()
+    assert yerel_sunucu.saglikli(0.5) is False  # uygulama kapali: baglanti hatasi
+    ortam.delenv("TAMLIFE_YZ_YEREL_ADRES")
+    assert yerel_sunucu.saglikli() is False  # adres ayarli degil
+
+
+def test_hazirla_model_zamaninda_yuklenmezse_sade_502_surec_yuklenmeye_devam_eder(ortam, tmp_path):
+    exe, model = _dosyalar(tmp_path)
+    for ad, v in (("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088"), ("TAMLIFE_YZ_YEREL_UYGULAMA", str(exe)), ("TAMLIFE_YZ_YEREL_MODEL_DOSYASI", str(model))):
+        ortam.setenv(ad, v)
+    _Surec.olusanlar = []
+    ortam.setattr(yerel_sunucu.subprocess, "Popen", _Surec)  # surec canli ama hic saglikli olmuyor (model buyuk / bellek yetersiz)
+    ortam.setattr(yerel_sunucu, "_is_nesnesine_bagla", lambda s: None)
+    ortam.setattr(yerel_sunucu, "_bekciyi_baslat", lambda: None)
+    ortam.setattr(yerel_sunucu.time, "sleep", lambda s: None)
+    ortam.setattr(yerel_sunucu, "saglikli", lambda *a, **k: False)
+    with pytest.raises(UygulamaHatasi) as e:
+        yerel_sunucu.hazirla(bekle=0.05)
+    assert e.value.kod == 502 and "zamanında yüklenemedi" in e.value.mesaj and str(model) not in e.value.mesaj
+    assert yerel_sunucu._surec is not None and yerel_sunucu._surec.poll() is None  # kapatilmaz: yuklenmeye devam eder, bosta bekcisi kapatir
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows is nesnesi")
+def test_is_nesnesine_bagla_gercek_surecle_is_nesnesi_kurulur(ortam):
+    """ctypes yapilari / imzalari yanlis ya da izin yoksa AssignProcessToJobObject sessizce basarisiz olur (hata yalniz uyari yazilir) ve panel cokunce llama-server
+    yetim kalip islemciyi tutardi (2026-12-01'de yasanan sinif sorun); bu test gercek bir surecle is nesnesinin kuruldugunu dogrular."""
+    import subprocess
+
+    surec = subprocess.Popen([sys.executable, "-I", "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        ortam.setattr(yerel_sunucu, "_is_nesnesi", None)
+        yerel_sunucu._is_nesnesine_bagla(surec)
+        assert yerel_sunucu._is_nesnesi, "is nesnesi kurulamadi (ctypes yapilari ya da izin)"
+    finally:
+        surec.kill()
+        surec.wait()
 
 
 def test_bosta_kapanma_karari_mesgul_ya_da_kapali_ayarda_asla_kapatmaz(ortam):

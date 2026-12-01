@@ -21,8 +21,11 @@ from sqlalchemy.orm import Session
 
 from app import musteri_alani
 from app.db import oturum
+from app.dil import ayarla as dil_ayarla
+from app.dil import geri_al as dil_geri_al
 from app.dil import m
-from app.models import YzAnaliz
+from app.dil import secili as dil_secili
+from app.models import Customer, YzAnaliz
 from app.ortak import UygulamaHatasi, simdi
 from app.session import Principal
 from app.yz import ajan, hizli, saglayici, yerel_sunucu
@@ -59,6 +62,7 @@ class Is:
     yorum_baslangic: float | None = None
     yorum_bitis: float | None = None
     yorum_uyari: str = ""
+    dil: str = "tr"  # istegin dili: arka plan is parcacigi bos baglamla baslar (ContextVar kopyalanmaz), hata mesajlari bu dilde uretilsin
 
 
 _ISLER: dict[str, Is] = {}
@@ -83,9 +87,12 @@ def _temizle() -> None:
 
 
 def sifirla() -> None:
-    """Testler: bellekteki isleri atar."""
+    """Testler: bellekteki isleri atar ve yorum yuvasini yenisiyle degistirir (onceki testten kalan, serbest birakilmamis yuva sonrakini bloklamasin).
+    Eski yuvayi tutan _yorum / _isci_bitince_birak kendi yuva nesnesini kullanir: yeni yuvayi fazla birakmaz."""
+    global YORUM_SIRASI
     with _KILIT:
         _ISLER.clear()
+        YORUM_SIRASI = threading.Semaphore(1)
 
 
 def baslat(user: Principal, soru: str, musteri_id: int | None, alan: str, *, yorum: bool | None = None, hedef: Any = None) -> str:
@@ -103,16 +110,24 @@ def baslat(user: Principal, soru: str, musteri_id: int | None, alan: str, *, yor
             raise UygulamaHatasi(409, m("Devam eden bir analiziniz var; bitmesini bekleyin ya da iptal edin.", "You already have an analysis running; wait for it or cancel it."))
         if len(etkin) >= EN_COK_ETKIN:
             raise UygulamaHatasi(429, m("Şu an çok sayıda analiz çalışıyor; birkaç dakika sonra deneyin.", "Too many analyses are running; try again in a few minutes."))
-        i = Is(id=uuid.uuid4().hex[:12], kullanici=user.username, customer_id=musteri_id, soru=soru, yorum_iste=saglayici.yorum_istenir_mi(yorum))
+        i = Is(id=uuid.uuid4().hex[:12], kullanici=user.username, customer_id=musteri_id, soru=soru, yorum_iste=saglayici.yorum_istenir_mi(yorum), dil=dil_secili())
         _ISLER[i.id] = i
     threading.Thread(target=hedef or _kos, args=(i, user, alan), name=f"yz-{i.id}", daemon=True).start()
     return i.id
 
 
+def _etiket(db: Session, i: Is) -> str:
+    """Hizli modda odak notu istege bagli: bos soru ile kaydedilen analiz gecmiste ayirt edilemezdi. Etiket 'Alfa Holding analizi' / 'Portföy analizi'."""
+    if i.customer_id is None:
+        return m("Portföy analizi", "Portfolio analysis")
+    ad = db.scalar(select(Customer.name).where(Customer.id == i.customer_id))
+    return f"{ad} " + m("analizi", "analysis") if ad else m("Müşteri analizi", "Customer analysis")
+
+
 def _kaydet(i: Is, mod: str) -> None:
     with oturum() as db:
         satir = YzAnaliz(
-            username=i.kullanici, customer_id=i.customer_id, question=i.soru, answer=i.yanit or i.hata, status=i.durum, trace=i.iz,
+            username=i.kullanici, customer_id=i.customer_id, question=i.soru or _etiket(db, i), answer=i.yanit or i.hata, status=i.durum, trace=i.iz,
             usage=i.kullanim, model=i.model, mode=mod, duration_s=i.sure_sn, created_at=simdi(),
         )  # fmt: skip
         db.add(satir)
@@ -166,20 +181,23 @@ def _yorum(i: Is, r: hizli.Rapor) -> None:
             i.yorum_hata = m("YZ yorum sırası dolu; birkaç dakika sonra yeniden isteyin.", "The AI commentary queue is full; request again in a few minutes.")
             return
         i.yorum_durumu = "sirada"
-    while not YORUM_SIRASI.acquire(timeout=1.0):
+    sira = YORUM_SIRASI  # bu yorumun yuvasi: sifirla() modul degiskenini degistirse de ayni nesne alinir ve birakilir
+    while not sira.acquire(timeout=1.0):
         if i.iptal.is_set():
             i.yorum_durumu = "iptal"
             return
+    devir = False  # True: sira yuvasini iptal edilen yorumun arka plan istegi bitince _isci_bitince_birak birakir
     try:
+        if i.iptal.is_set():  # analiz / sira beklenirken iptal: model uygulamasi hic baslatilmaz
+            i.yorum_durumu = "iptal"
+            return
         i.yorum_durumu, i.yorum_baslangic = "bekliyor", time.monotonic()
         kutu: dict[str, Any] = {}
 
         def calis() -> None:
+            dil_ayarla(i.dil)  # yeni is parcacigi: dil baglami yok; hata mesajlari istegin dilinde
             try:
-                yerel_sunucu.hazirla(iptal=i.iptal.is_set)
-                if i.iptal.is_set():
-                    return  # baslatma beklenirken iptal edildi: hazir olmayan uygulamaya istek gonderilmez
-                kutu["yorum"] = hizli.yorum(r, i.soru, iptal=i.iptal.is_set)
+                kutu["yorum"] = hizli.yorum(r, i.soru, iptal=i.iptal.is_set)  # uygulamayi saglayici.mesaj baslatir (onbellek isabetinde baslatilmaz); iptalde istek gitmez
             except UygulamaHatasi as e:
                 kutu["hata"] = e.mesaj
             except Exception:  # noqa: BLE001 - yardimci is parcacigi sessiz olmez: kayit + sade mesaj
@@ -191,8 +209,11 @@ def _yorum(i: Is, r: hizli.Rapor) -> None:
         while t.is_alive():
             t.join(1.0)
             if i.iptal.is_set():
-                yerel_sunucu.durdur()  # panelin baslattigi uygulamayi kapatir: hesaplama gercekten durur (baskasinin uygulamasina dokunulmaz)
+                kapandi = yerel_sunucu.durdur(en_cok_kullanan=1)  # panelin baslattigi uygulamayi kapatir: hesaplama gercekten durur (baskasinin uygulamasina dokunulmaz)
                 i.yorum_durumu = "iptal"
+                if not kapandi and t.is_alive():  # uygulama kapatilamadi (panelin degil / baska istekler de kullaniyor): istek arkada surer, yuva onun bitisine dek dolu kalir
+                    devir = True
+                    threading.Thread(target=_isci_bitince_birak, args=(t, sira), name=f"yz-yuva-{i.id}", daemon=True).start()
                 return
         if "yorum" not in kutu:
             i.yorum_durumu, i.yorum_hata = "hata", kutu.get("hata", "")
@@ -207,12 +228,20 @@ def _yorum(i: Is, r: hizli.Rapor) -> None:
             i.yorum_durumu = "hazir"
     finally:
         i.yorum_bitis = time.monotonic()
-        YORUM_SIRASI.release()
+        if not devir:
+            sira.release()
+
+
+def _isci_bitince_birak(isci: threading.Thread, sira: threading.Semaphore) -> None:
+    """Iptal edilen yorumun model istegi hala suruyorsa (uygulama kapatilamadi) sira yuvasi ancak istek bitince bosalir; yoksa siradaki yorum ayni modele ikinci istek acardi."""
+    isci.join()
+    sira.release()
 
 
 def _kos(i: Is, user: Principal, alan: str) -> None:
     """Is parcacigi govdesi: kendi veritabani oturumu ve musteri alani baglami (istek baglami bu parcaciga tasinmaz)."""
     jeton = musteri_alani.ayarla(alan)
+    dil_jetonu = dil_ayarla(i.dil)
     mod = saglayici.veri_modu()
     try:
         mod = _ajan(i, user) if saglayici.ajan_modu() == "ajan" else _hizli(i, user, mod)
@@ -231,6 +260,7 @@ def _kos(i: Is, user: Principal, alan: str) -> None:
         except Exception:  # noqa: BLE001 - gecmis yazilamasa da kullanici sonucu gorur
             KAYIT.exception("yz analizi kaydedilemedi (is=%s)", i.id)
         finally:
+            dil_geri_al(dil_jetonu)
             i.bitis = time.monotonic()  # SON adim: oku() isi ancak kayit (kayit_id) yazildiktan sonra 'bitti' gosterir (eskiden durum 'tamam' olup kayit_id birkac ms bos kalirdi)
 
 

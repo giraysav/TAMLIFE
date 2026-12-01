@@ -21,6 +21,7 @@ from app.ortak import MONTH_LABELS_TR, rapor_donemi
 from app.rapor import ceviri
 from app.rapor import metin as rapor_metin
 from app.rapor import servis as rapor_servis
+from app.yz import saglayici
 from tests_v35.conftest import login_ok
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -253,6 +254,31 @@ def test_sla_analizi_yerlesik_ozet_ve_yz(veri, monkeypatch):
     assert "Alfa Test" not in giden["icerik"] and json.loads(giden["icerik"])["donemde_kapanan"] == {"alarm": 2}
     assert json.loads(giden["icerik"])["acik_kayitlar"][0]["no"] == "4" and "öneri ya da tavsiye YAZMA" in giden["sistem"]
     assert "Türkçe" in giden["sistem"]
+
+
+def test_senkron_yz_kapisi_model_ayarli_olsa_da_kapaliyken_model_cagrilmaz_ceviri_kurulum_ipucuna_duser(veri, monkeypatch, tmp_path):
+    """CANLI yapilandirma: ADRES + MODEL ayarli (yorum icin 4B model) ama TAMLIFE_YZ_SENKRON yok, hizli mod -> tek seferlik senkron YZ cagrilari kapali: yavas model istegi dakikalarca
+    bloklayip zaman asimina dusurmesin. Model HIC cagrilmaz; SLA ozeti yerlesik kalir; ceviri, kapaliyken 'YZ ile cevir' yerine kurulum ipucunu verir."""
+    hdr = login_ok(veri)
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
+    monkeypatch.setenv("TAMLIFE_YZ_YEREL_MODEL", "yerel-model")
+    monkeypatch.delenv("TAMLIFE_YZ_SENKRON", raising=False)
+    monkeypatch.delenv("TAMLIFE_YZ_AJAN_MODU", raising=False)
+
+    def cagrilmamali(*a, **k):
+        raise AssertionError("senkron kapi kapaliyken model cagrilmamali")
+
+    monkeypatch.setattr(saglayici, "_gonder", cagrilmamali)
+    yil, ay = rapor_servis.donem()
+    veri.put(f"{URL}/sla", content=_sla_excel(f"{yil}-{ay:02d}"), headers=hdr)
+    d = veri.post(f"{URL}/sla/analiz", json={"dil": "tr", "yz": True}, headers=hdr).json()["data"]
+    assert d["yz"]["hazir"] is False and d["yz"]["yorum"] is None and "TAMLIFE_YZ_SENKRON=1" in d["yz"]["neden"]
+    assert "ozet" in d and d["analiz"]["toplam"] == 3  # yerlesik ozet ve analiz yine gelir
+    monkeypatch.setenv("TAMLIFE_CEVIRI_MODEL_DIZINI", str(tmp_path / "yok"))
+    r = veri.post(f"{URL}/cevir", json={"alanlar": {"olumlu": "Hat düzeldi."}}, headers=hdr)
+    assert r.status_code == 503 and "ceviri_kur.ps1" in r.text  # ceviri modeli yok + senkron YZ kapali: ne gerektigi soylenir
+    monkeypatch.setenv("TAMLIFE_YZ_AJAN_MODU", "ajan")  # hizli donanim profili: kapi acilir (model yine de sahte)
+    assert saglayici.senkron_izin() is True and yz.durum()["hazir"] is True
 
 
 def test_metin_cevirisi(veri, monkeypatch, tmp_path):

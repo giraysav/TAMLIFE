@@ -228,6 +228,11 @@ def mesaj(
     for deneme in range(2):
         if iptal is not None and iptal():
             raise UygulamaHatasi(409, m("İstek iptal edildi.", "The request was cancelled."))
+        if yerel_sunucu.yonetiliyor():  # panel yonetiyorsa bosta kapanmis uygulamayi baslatir (yonetilmiyorsa hicbir sey yapmaz); her istegin ortak yolu: yorum, ajan, senkron cagrilar
+            # model yukleme beklemesi cagiranin verdigi sureyi (en az 30 sn) asmaz: senkron cagri 'dakikalarca bloklamasin'; sure verilmediyse TAMLIFE_YZ_BASLATMA_SN
+            yerel_sunucu.hazirla(bekle=max(30.0, sure) if zaman_asimi is not None else None, iptal=iptal)  # (onbellek isabetinde mesaj hic cagrilmaz: model bosuna baslatilmaz)
+            if iptal is not None and iptal():
+                raise UygulamaHatasi(409, m("İstek iptal edildi.", "The request was cancelled."))
         try:
             with yerel_sunucu.kullanimda():  # istek suresince uygulama bosta sayilip kapatilmaz
                 yanit = yaniti_cevir(_gonder(adres() + "/chat/completions", basliklar, ham, sure))
@@ -247,7 +252,8 @@ def mesaj(
     if kod == 404:
         ipucu = m(" (model yüklü mü? TAMLIFE_YZ_YEREL_MODEL adını kontrol edin)", " (is the model loaded? check TAMLIFE_YZ_YEREL_MODEL)")
     elif isinstance(son, TimeoutError):
-        ipucu = m(" (zaman aşımı: model yavaş; TAMLIFE_YZ_YEREL_SURE'yi artırın ya da daha küçük model seçin)", " (timeout: the model is slow; raise TAMLIFE_YZ_YEREL_SURE or use a smaller model)")
+        ipucu = m(" (zaman aşımı: model yavaş; daha küçük model seçin ya da süre ayarlarını artırın: TAMLIFE_YZ_YEREL_SURE / TAMLIFE_YZ_AJAN_SURE)",
+                  " (timeout: the model is slow; use a smaller model or raise the time settings: TAMLIFE_YZ_YEREL_SURE / TAMLIFE_YZ_AJAN_SURE)")
     else:
         ipucu = m(" (uygulama çalışıyor mu?)", " (is the application running?)")
     raise UygulamaHatasi(502, m("Yerel YZ servisine ulaşılamadı", "Could not reach the local AI service") + ipucu) from None

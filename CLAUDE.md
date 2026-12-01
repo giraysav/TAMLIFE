@@ -26,11 +26,11 @@ Ayrıntılı mimari, kurulum ve test komutları: [README.md](README.md).
 - Canlı paket `ekran-react/dist` kaynaktan (`src`) ileride (18 Kasım sonrası yamalar). Kaynaktan derleme dist'i ezmemeli.
 - dist JS yamasında yalnız derlenmiş CSS'te olan Tailwind sınıfları; yoksa satır içi style. Yamadan önce yedek, sonra `node --check`.
 - `dist/rapor-trafik.js` gibi yardımcı betikler değişince `dist-demo/` ve `public/` kopyaları da güncellenir.
-- Telif satırı ve proje ekibi kartı `public/telif.js` ile çizilir (ekip bilgisi yalnız orada; `[data-tl-telif]` işaretli iki yer: giriş notu, yan menü alt bilgisi).
+- Telif satırı ve proje ekibi kartı `public/telif.js` ile çizilir (arayüzde ekip bilgisi yalnız orada; NOTICE ve README'deki liste belge kopyasıdır, ekip değişince üçü birlikte güncellenir — `tests/test_arayuz_kopyalar.py` denetler; `[data-tl-telif]` işaretli iki yer: giriş notu, yan menü alt bilgisi). El yazısı betikler (`telif.js`, `yz-analiz.js`, `rapor-trafik.js`) `public/`, `dist/`, `dist-demo/` altında birebir aynı kalır (aynı test).
   Bu öğeler büyük harf kuralından `data-harf-koru` ile muaftır (marka yazımı, e-posta ve Türkçe harfli adlar yazıldığı gibi görünür).
 
 ## Test, commit, yayın
-- `cd backend; ..\.venv\Scripts\python -m pytest` (234) ve ayrı komutla `pytest tests_v35` (734 geçer, 110 gerekçeli atlanır).
+- `cd backend; ..\.venv\Scripts\python -m pytest` (247) ve ayrı komutla `pytest tests_v35` (734 geçer, 110 gerekçeli atlanır).
 - **Canlı sunucuda ağır iş yapma (ya da `Idle` öncelikle yap):** panel süreci `BelowNormal` çalışır; test paketi, model denemesi, tarayıcı otomasyonu, canlı veritabanında toplu tarama ya da çok ajanlı inceleme
   normal öncelikle koşarsa paneli aç bırakır ve erişilemez yapar (2026-12-01 yaşandı). Ağır işi `Start-Process` ile başlatıp `$p.PriorityClass = 'Idle'` yap; alt ajanlara kod çalıştırtma.
   İstisna: gecikme ölçen `tests_v35/test_yuk_async_bellek.py` Idle'da CPU'dan mahrum kalıp yanlış düşer; onu `BelowNormal` ile tek başına koş.

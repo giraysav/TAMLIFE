@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import gorunurluk, musteri_alani
 from app.authz import yonetici_mi
+from app.dil import m
 from app.models import (
     AppUser,
     Customer,
@@ -33,12 +34,14 @@ from app.models import (
     ScoreDetail,
 )
 from app.musteri import erken_uyari
+from app.ortak import UygulamaHatasi
 from app.session import Principal
 from app.yz.takma import Takma
 
 TR = timezone(timedelta(hours=3))
 KAYIT_TURLERI = ("alarm", "sikayet", "talep")
 EN_COK_CIKTI_BAYT = 6000  # bir arac sonucunun azami JSON uzunlugu (yerel kucuk modelin baglamini sismirmemek icin)
+DEVRE_EN_COK = 12  # devre_performansi tek cagrida en cok bu kadar devreyi degerlendirir (kalani sonuctaki devre_sayisi ile bildirilir)
 
 
 class AracHatasi(Exception):
@@ -115,14 +118,17 @@ def _tur(v: object) -> str:
     return str(v)
 
 
-def _kayit_satirlari(b: Baglam, ids: list[int], tur: str, gun: int) -> list[tuple]:
-    """(acilis, kapanis, durum, lokasyon, kategori) - son `gun` gun icinde acilanlar + hala acik olanlar. Yalniz gereken sutunlar."""
-    bas = datetime.now(UTC) - timedelta(days=gun)
+def _kayit_satirlari(b: Baglam, ids: list[int], tur: str, gun: int, *, bas: datetime | None = None, kapananlar: bool = False) -> list[tuple]:
+    """(acilis, kapanis, durum, lokasyon, kategori) - son `gun` gun icinde acilanlar + hala acik olanlar. Yalniz gereken sutunlar.
+    kapananlar: pencere ONCESI acilip pencere ICINDE kapananlar da gelir (trend: eski kayitlari temizlemek 'kapanan' sayisina yansisin). bas: pencere baslangici (verilmezse simdi - gun)."""
+    bas = bas or datetime.now(UTC) - timedelta(days=gun)
     sorgu = select(OnedeskRecord.opened_at, OnedeskRecord.closed_at, OnedeskRecord.status, OnedeskRecord.location, OnedeskRecord.category).where(
         OnedeskRecord.customer_id.in_(ids), OnedeskRecord.kind == tur
     )
-    sorgu = sorgu.where((OnedeskRecord.opened_at >= bas) | (OnedeskRecord.status == "open"))
-    return list(b.db.execute(sorgu))
+    kosul = (OnedeskRecord.opened_at >= bas) | (OnedeskRecord.status == "open")
+    if kapananlar:
+        kosul = kosul | (OnedeskRecord.closed_at >= bas)
+    return list(b.db.execute(sorgu.where(kosul)))
 
 
 def _uyari_metni(b: Baglam, u: dict | None) -> dict[str, Any]:
@@ -204,22 +210,23 @@ def kayit_trendi(b: Baglam, g: dict) -> dict:
     adet = _sayi(g.get("adet"), 6 if periyot == "ay" else 12, 2, 26)
     gun = adet * (7 if periyot == "hafta" else 31) + 7
     kovalar: dict[str, dict[str, Any]] = defaultdict(lambda: {"acilan": 0, "kapanan": 0, "mesai_disi": 0, "sure": []})
+    bas = datetime.now(UTC) - timedelta(days=gun)
 
     def anahtar(an: datetime) -> str:
         return f"{an.year}-{an.month:02d}" if periyot == "ay" else (an.date() - timedelta(days=an.weekday())).isoformat()
 
-    for acilis, kapanis, _durum, _lok, _kat in _kayit_satirlari(b, b.aile(c), tur, gun):
+    for acilis, kapanis, _durum, _lok, _kat in _kayit_satirlari(b, b.aile(c), tur, gun, bas=bas, kapananlar=True):
         a = _yerel(acilis)
         if a is None:
             continue
-        k = kovalar[anahtar(a)]
-        k["acilan"] += 1
-        k["mesai_disi"] += 1 if a.weekday() >= 5 or not 9 <= a.hour < 17 else 0
-        if (s := _saat(acilis, kapanis)) is not None and s >= 0:
-            k["sure"].append(s)
-            kv = _yerel(kapanis)
-            if kv is not None:
-                kovalar[anahtar(kv)]["kapanan"] += 1
+        if a >= bas.astimezone(TR):  # pencere ICINDE acilan: acilan / mesai disi / kapanma suresi acildigi doneme yazilir
+            k = kovalar[anahtar(a)]
+            k["acilan"] += 1
+            k["mesai_disi"] += 1 if a.weekday() >= 5 or not 9 <= a.hour < 17 else 0
+            if (s := _saat(acilis, kapanis)) is not None and s >= 0:
+                k["sure"].append(s)
+        if (s := _saat(acilis, kapanis)) is not None and s >= 0 and (kv := _yerel(kapanis)) is not None:
+            kovalar[anahtar(kv)]["kapanan"] += 1  # pencere oncesi acilip simdi kapananlar da (eski kayitlari temizlemek birikim gibi gorunmesin)
     donemler = sorted(kovalar)[-adet:]
     return {
         "musteri": b.musteri_kodu(c), "tur": tur, "periyot": periyot,
@@ -246,7 +253,7 @@ def ci_kirilimi(b: Baglam, g: dict) -> dict:
     en = sorted(ci.items(), key=lambda kv: -kv[1]["adet"])[:adet]
     toplam = sum(v["adet"] for v in ci.values())
     return {
-        "musteri": b.musteri_kodu(c), "tur": tur, "pencere_gun": 180, "toplam_kayit": toplam, "farkli_ci": len(ci),
+        "musteri": b.musteri_kodu(c), "tur": tur, "pencere_gun": 180, "toplam_kayit": toplam, "farkli_ci": sum(1 for k in ci if k != "—"),  # konumu bos kayitlar ('—') CI sayilmaz
         "ci": [{"ci": b.takma.kod("CI", lok.lower(), lok) if lok != "—" else "—", "adet": v["adet"], "pay": round(v["adet"] / toplam, 3) if toplam else 0, "acik": v["acik"],
                 "ort_kapanma_saat": round(statistics.fmean(v["sure"]), 1) if v["sure"] else None, "en_sik_kategori": (v["kategori"].most_common(1) or [("", 0)])[0][0]} for lok, v in en],
     }  # fmt: skip
@@ -277,7 +284,9 @@ def acik_kayitlar(b: Baglam, g: dict) -> dict:
     for tur, acilis, kat, lok in b.db.execute(sorgu):
         yas = _saat(acilis, simdi)
         satirlar.append({"tur": tur, "yas_gun": round(yas / 24, 1) if yas is not None else None, "kategori": b.takma.temizle(kat, 80), "ci": b.takma.kod("CI", lok.lower(), lok) if lok else None})
-    return {"musteri": b.musteri_kodu(c), "en_eski_acik_kayitlar": satirlar}
+    sayim = select(OnedeskRecord.kind, func.count()).where(OnedeskRecord.customer_id.in_(b.aile(c)), OnedeskRecord.status == "open", OnedeskRecord.kind.in_(turler)).group_by(OnedeskRecord.kind)
+    toplam = {tur: n for tur, n in b.db.execute(sayim)}  # dict(sonuc) calismaz: Result'i esleme sanar
+    return {"musteri": b.musteri_kodu(c), "toplam_acik": {t: int(toplam.get(t, 0)) for t in turler}, "en_eski_acik_kayitlar": satirlar}  # toplam: ailenin (cati + istirakler) acik kayit sayisi
 
 
 def erken_uyari_listesi(b: Baglam, g: dict) -> dict:
@@ -311,7 +320,7 @@ def devre_performansi(b: Baglam, g: dict) -> dict:
     c = b.musteri(g.get("musteri"))
     devreler = list(b.db.execute(select(ReportCircuit.ciname).where(ReportCircuit.customer_id.in_(b.aile(c)))))
     satirlar = []
-    for (ciname,) in devreler[:12]:
+    for (ciname,) in devreler[:DEVRE_EN_COK]:  # fazlasi degerlendirilmez; devre_sayisi toplami bildirir (kural motoru 'eksik veri'ye yazar)
         son = b.db.execute(select(ReportCircuitData.year, ReportCircuitData.month, ReportCircuitData.summary).where(ReportCircuitData.ciname == ciname).order_by(ReportCircuitData.year.desc(), ReportCircuitData.month.desc()).limit(2)).all()
         for y, a, ozet in son:
             ozet = ozet or {}
@@ -347,7 +356,7 @@ ARACLAR: dict[str, Arac] = {
         Arac("kayit_trendi", "Müşterinin alarm/şikayet/talep kayıtlarının hafta ya da ay bazında açılan, kapanan, mesai dışı oranı ve ortalama kapanma süresi trendi.", _sema({"musteri": _MUSTERI, "tur": _TUR, "periyot": {"type": "string", "enum": ["hafta", "ay"]}, "adet": _ADET}, ("musteri", "tur")), kayit_trendi),
         Arac("ci_kirilimi", "Müşterinin kayıtlarını CI (devre/cihaz) bazında kırar: en çok kayıt üreten CI'lar, payları, açık sayısı, ortalama kapanma süresi, en sık kategori (son 180 gün). Tekrarlayan arıza ve yoğunlaşma tespiti için.", _sema({"musteri": _MUSTERI, "tur": _TUR, "adet": _ADET}, ("musteri", "tur")), ci_kirilimi),
         Arac("kategori_dagilimi", "Müşterinin kayıtlarının kategori dağılımı (son 180 gün): hangi sorun türleri baskın.", _sema({"musteri": _MUSTERI, "tur": _TUR, "adet": _ADET}, ("musteri", "tur")), kategori_dagilimi),
-        Arac("acik_kayitlar", "Müşterinin en eski açık kayıtları (yaş gün, kategori, CI). Bekleyen ve unutulmuş işleri bulmak için.", _sema({"musteri": _MUSTERI, "tur": _TUR, "adet": _ADET}, ("musteri",)), acik_kayitlar),
+        Arac("acik_kayitlar", "Müşterinin en eski açık kayıtları (yaş gün, kategori, CI) ve türe göre toplam açık kayıt sayısı. Bekleyen ve unutulmuş işleri bulmak için.", _sema({"musteri": _MUSTERI, "tur": _TUR, "adet": _ADET}, ("musteri",)), acik_kayitlar),
         Arac("erken_uyari_listesi", "Erken uyarı puanı olan müşteriler ve nedenleri (alarm ivmesi, yeni şikayet, bekleyen kayıt, tekrar eden arıza, devre kalitesi).", _sema({"adet": _ADET}), erken_uyari_listesi),
         Arac("ekip_yuku", "TAM'ların kapasite modeli doluluğu: müşteri sayısı, doluluk, mesai dışı saat, beklenen eskalasyon, kritik/yüksek müşteri sayısı. Personel yalnız kendi satırını görür.", _sema(), ekip_yuku),
         Arac("devre_performansi", "Müşterinin raporlanan devrelerinin son iki aylık erişilebilirlik, gecikme, jitter ve paket kaybı özeti.", _sema({"musteri": _MUSTERI}, ("musteri",)), devre_performansi),
@@ -378,6 +387,25 @@ def takma_olustur(db: Session, mod: str) -> Takma:
 def baglam_olustur(db: Session, user: Principal, mod: str) -> Baglam:
     """Yeni analiz baglami: takma ad defteri + salt okunur araclarin kullanacagi oturum ve kullanici."""
     return Baglam(db=db, user=user, takma=takma_olustur(db, mod))
+
+
+def analiz_cati(db: Session, user: Principal, musteri_id: int) -> Customer:
+    """Kullanicinin sectigi kartin analiz hedefi olan CATI karti. Araclar cati + istirakleri BIRLIKTE okur; bu yuzden:
+      * secilen kart gorunmuyorsa 404 (musteri_getir; varligi sizdirilmaz);
+      * istirak secildiyse hedef catisidir, ama yalniz catisi da kullaniciya gorunuyorsa (sahibi, yonetici, modul sorumlusu). Catisi baskasinin ise (yalniz istirak
+        sizin: cati kullaniciya 'cerceve' olarak gorunur) catiyi zorla gorunur kilmak ailenin DIGER istiraklerinin (baskasinin) verisini analize sokardi: 403."""
+    from app.musteri import servis as musteri_servis
+
+    c = musteri_servis.musteri_getir(db, user, musteri_id)
+    if not c.parent_id:
+        return c
+    cati = db.get(Customer, c.parent_id)
+    if cati is None or not gorunurluk.kart_gorur_mu(db, user, cati):
+        raise UygulamaHatasi(403, m(
+            "Bu iştirakin bağlı olduğu çatı müşteriyi görme yetkiniz yok; analiz çatı müşteri düzeyinde yapılır.",
+            "You are not authorised to view the parent customer of this subsidiary; the analysis is done at parent-customer level.",
+        ))  # fmt: skip
+    return cati
 
 
 def ozet(sonuc: dict[str, Any]) -> str:
