@@ -10,7 +10,17 @@ Ayarlar (ortam degiskeni, backend/.env):
   TAMLIFE_YZ_YEREL_MODEL     uygulamanin sundugu model adi (llama-server icin herhangi bir ad) - gerekli
   TAMLIFE_YZ_YEREL_ANAHTAR   (istege bagli) sunucu --api-key ile baslatildiysa
   TAMLIFE_YZ_YEREL_CA        (istege bagli) https icin kurum kok sertifikasi .pem
-  TAMLIFE_YZ_YEREL_SURE      (istege bagli) bir model turu icin azami saniye (varsayilan 600; yalniz CPU'da yavas olabilir)
+  TAMLIFE_YZ_YEREL_SURE      (istege bagli) cagiran sure VERMEDIGINDE bir model turu icin azami saniye (varsayilan 600; yalniz CPU'da yavas olabilir).
+                             Cagiran sure verirse (senkron istekler: 40-120 sn) aynen o kullanilir; yavas modelde istek is parcacigini dakikalarca bloklamaz
+  TAMLIFE_YZ_AJAN_MODU       hizli (varsayilan) | ajan. hizli: panel verisi kural tabanli ANINDA analiz edilir (bulgu.py), model yalniz kisa bir yonetici yorumu
+                             yazar (GPU'suz / yavas sunucuda kullanilabilir tek yol). ajan: modelin kendisi araclari cagirir (hizli donanim: GPU ya da AVX2'li CPU)
+  TAMLIFE_YZ_SENKRON         1 ise tek seferlik senkron YZ cagrilari (SLA ozeti, Radar, RCA yorumu, ceviri yedegi) acilir. Varsayilan: yalniz ajan modunda
+                             (hizli donanim); yavas sunucuda bu cagrilar zaman asimina duser, yerlesik ozet / ipucu kullanilir (bkz. onedesk/yz.py)
+  TAMLIFE_YZ_YORUM           hizli modda model yorumu: istege_bagli (varsayilan: kural tabanli rapor hemen gelir, yorum yalniz kullanici isteyince uretilir) |
+                             otomatik (her analizde) | kapali. Olcum (2026-11-29, 4 vCPU / AVX yok / 2B model): bir yorum 5-8 dk surer ve 3 cekirdegi tutar;
+                             bu yuzden her analize otomatik eklenmez
+  TAMLIFE_YZ_YORUM_TAHMIN_SN (istege bagli) henuz olcum yokken arayuzde gosterilen tahmini yorum suresi, saniye (4B model: ~660). Olcumler birikince ortanca kullanilir
+  Uygulamanin kendisini baslatip durdurma ayarlari icin bkz. yerel_sunucu.py (TAMLIFE_YZ_YEREL_UYGULAMA, _MODEL_DOSYASI, _IPLIK, _BAGLAM, TAMLIFE_YZ_BOSTA_DK)
   TAMLIFE_YZ_YEREL_DUSUNME   (istege bagli) 1 ise "dusunen" modellerin (Qwen3.x ...) gizli akil yurutmesi acik kalir; varsayilan KAPALI
                              (kapali: arac cagirma dongusu cok daha hizli, yanit bos kalmaz; yavas CPU'da fark buyuk)
   TAMLIFE_YZ_AJAN_SURE       (istege bagli) bir analizin azami toplam suresi, saniye (varsayilan 900)
@@ -27,6 +37,7 @@ import ssl
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -76,13 +87,40 @@ def ajan_suresi() -> float:
     return _sayi("TAMLIFE_YZ_AJAN_SURE", VARSAYILAN_AJAN_SURESI)
 
 
+def ajan_modu() -> str:
+    """'hizli' (varsayilan: kural tabanli anlik analiz + kisa model yorumu) ya da 'ajan' (model araclari kendisi cagirir)."""
+    return "ajan" if _ortam("TAMLIFE_YZ_AJAN_MODU").lower() == "ajan" else "hizli"
+
+
+def senkron_izin() -> bool:
+    """Tek seferlik SENKRON YZ cagrilari (SLA ozeti, Radar, RCA yorumu, ceviri yedegi: istek yaniti 40-120 sn bekler) bu sunucuda calisabilir mi. Yavas donanimda (hizli mod)
+    KAPALI: model dakikalar tutar, istek zaman asimina duser ve islemciyi bosuna yorar (ceviri 8000, SLA 3000 token ister); bu is YZ Analizi'nde arka planda ve istek
+    uzerine yapilir. Hizli donanimda (ajan modu) ya da TAMLIFE_YZ_SENKRON=1 ile acilir."""
+    return ajan_modu() == "ajan" or _ortam("TAMLIFE_YZ_SENKRON") == "1"
+
+
+def yorum_modu() -> str:
+    """Hizli modda model yorumu: 'istege_bagli' (varsayilan) | 'otomatik' | 'kapali'."""
+    m = _ortam("TAMLIFE_YZ_YORUM").lower()
+    return m if m in ("otomatik", "kapali") else "istege_bagli"
+
+
+def yorum_istenir_mi(istek: bool | None) -> bool:
+    """Bir analizde model yorumu uretilecek mi: kapali -> asla; otomatik -> istek verilmediyse evet; istege_bagli -> yalniz kullanici isterse."""
+    mod = yorum_modu()
+    if mod == "kapali":
+        return False
+    return True if (mod == "otomatik" and istek is None) else bool(istek)
+
+
 def durum() -> dict[str, Any]:
-    """Arayuze / MCP'ye: hazir mi, hangi model, veri modu ve eksik ayarlar. Hazirlik AYARIN varligidir (sunucunun calistigi ilk istekte anlasilir)."""
+    """Arayuze / MCP'ye: hazir mi (model ayari var mi), hangi model, veri modu, analiz modu, yorum modu ve eksik ayarlar. Hazirlik AYARIN varligidir (sunucunun calistigi ilk istekte anlasilir).
+    hizli modda analiz model OLMADAN da calisir; 'hazir' yalniz model yorumunun mumkun olup olmadigini soyler."""
     eksik = [a for a in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL") if not _ortam(a)]
     hazir = not eksik
     return {
         "hazir": hazir, "saglayici": "yerel" if hazir else "yerlesik", "model": _ortam("TAMLIFE_YZ_YEREL_MODEL") if hazir else None,
-        "mod": veri_modu(), "yerel_makine": bu_makinede() if hazir else None, "eksik": eksik,
+        "mod": veri_modu(), "yerel_makine": bu_makinede() if hazir else None, "eksik": eksik, "ajan_modu": ajan_modu(), "yorum_modu": yorum_modu(),
     }  # fmt: skip
 
 
@@ -163,10 +201,16 @@ def _gonder(url: str, basliklar: dict[str, str], govde: bytes, zaman_asimi: floa
 
 def mesaj(
     *, mesajlar: list[dict[str, Any]], sistem: str = "", araclar: list[dict[str, Any]] | None = None, max_tokens: int = 4000,
-    zaman_asimi: float = 120.0, model: str | None = None,
+    zaman_asimi: float | None = None, model: str | None = None, iptal: Callable[[], bool] | None = None,
 ) -> dict[str, Any]:  # fmt: skip
     """Bir model turu. Donus: dahili bicimde yanit (content bloklari, stop_reason, usage). Hazir degilse 503; sunucuya ulasilamazsa 502.
-    zaman_asimi: cagiranin istedigi sure; yerel model (ozellikle CPU) yavas oldugundan TAMLIFE_YZ_YEREL_SURE'den kucukse o kullanilir."""
+    zaman_asimi: cagiranin verdigi sure AYNEN kullanilir (senkron cagirilar yavas modelde istegi dakikalarca bloklamasin); verilmezse TAMLIFE_YZ_YEREL_SURE.
+    iptal: True donerse istek (ya da yeniden deneme) hic gonderilmez, 409 yukselir. Iptal edilen isin yardimci is parcacigi baglanti koptugunda 2 sn sonra istegi
+    YENIDEN denerdi; o sirada uygulama baska bir is icin yeniden basladiysa dakikalarca hesaplama harcayan hayalet bir istek olurdu (gercek olcumde yakalandi)."""
+    from app.yz import (
+        yerel_sunucu,  # dairesel ice aktarmayi onler (yerel_sunucu bu modulu kullanir)
+    )
+
     d = hazir_olmali()
     govde: dict[str, Any] = {
         "model": model or d["model"], "messages": mesajlari_cevir(sistem, mesajlar), "max_tokens": max_tokens, "temperature": SICAKLIK, "stream": False,
@@ -179,11 +223,16 @@ def mesaj(
     if _ortam("TAMLIFE_YZ_YEREL_ANAHTAR"):
         basliklar["authorization"] = f"Bearer {_ortam('TAMLIFE_YZ_YEREL_ANAHTAR')}"
     ham = json.dumps(govde, ensure_ascii=False).encode("utf-8")
-    sure = max(zaman_asimi, _sayi("TAMLIFE_YZ_YEREL_SURE", VARSAYILAN_TUR_SURESI))
+    sure = zaman_asimi if zaman_asimi is not None else _sayi("TAMLIFE_YZ_YEREL_SURE", VARSAYILAN_TUR_SURESI)
     son: Exception | None = None
     for deneme in range(2):
+        if iptal is not None and iptal():
+            raise UygulamaHatasi(409, m("İstek iptal edildi.", "The request was cancelled."))
         try:
-            return yaniti_cevir(_gonder(adres() + "/chat/completions", basliklar, ham, sure))
+            with yerel_sunucu.kullanimda():  # istek suresince uygulama bosta sayilip kapatilmaz
+                yanit = yaniti_cevir(_gonder(adres() + "/chat/completions", basliklar, ham, sure))
+            yanit["model"] = model or d["model"]  # llama-server modeli DOSYA YOLU olarak yankilar (E:\...gguf): sunucu yolu istemciye gitmez, ayarlanan ad doner
+            return yanit
         except urllib.error.HTTPError as e:
             son = e
             if e.code not in YENIDEN_DENEME:

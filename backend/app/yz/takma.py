@@ -12,6 +12,7 @@ Her modda IP adresi, e-posta ve telefon numarasi serbest metinden SILINIR (CLAUD
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections import defaultdict
 from collections.abc import Iterable
 
@@ -21,6 +22,15 @@ TELEFON = re.compile(r"(?<!\w)(?:\+?90|0)?[\s-]?\(?5\d{2}\)?[\s-]?\d{3}[\s-]?\d{
 CI_ADI = re.compile(r"\bnw_[a-z0-9_.\-]{6,}", re.IGNORECASE)
 EN_KISA_AD = 4  # bundan kisa adlar serbest metinde aranmaz (yanlis eslesme: "FLO", "AFAD")
 KOD_DESENI = re.compile(r"\b(Musteri|CI|TAM|IP|EPOSTA|TEL)-(\d{2,3})\b")
+# Yanitta geri koyarken TOLERANSLI: kucuk modeller kodun yazimini degistirir ("Musteri-01" -> "Müşteri-01", "MÜŞTERİ-01", "Ci-03"); gercek olcumde 2B model Turkcelestirdi
+KOD_ESNEK = re.compile(r"\b(m[uü][sş]ter[iıİ]|c[iıİ]|tam|[iıİ]p|eposta|tel)-(\d{2,3})\b", re.IGNORECASE)
+_ONEK = {"musteri": "Musteri", "ci": "CI", "tam": "TAM", "ip": "IP", "eposta": "EPOSTA", "tel": "TEL"}
+
+
+def _kanonik_onek(ham: str) -> str:
+    """'Müşteri' / 'MÜŞTERİ' / 'musteri' -> 'Musteri'; 'Ci' / 'cı' -> 'CI'."""
+    duz = unicodedata.normalize("NFD", ham.replace("ı", "i").replace("İ", "I")).encode("ascii", "ignore").decode().lower()
+    return _ONEK[duz]
 # Unvandaki sirket eki ("A.Ş.", "Anonim Şirketi", "Ltd. Şti.", "Tic. ..."): kullanici sorusunda "Alfa Holding" yazinca "Alfa Holding A.Ş." bulunsun
 SIRKET_EKI = re.compile(r"\s+(?:a\.?\s?ş\.?|anonim\s+şirketi|anonim\s+sirketi|ltd\.?(?:\s+şti\.?)?|limited\s+şirketi|tic\..*|ticaret.*)$", re.IGNORECASE)
 
@@ -115,5 +125,6 @@ class Takma:
 
     # --- yanit -----------------------------------------------------------------------------------------------------------------
     def coz(self, metin: str) -> str:
-        """Modelin yanitindaki kodlari gercek degerlerle degistirir (yalniz bu islemde gorulen, adi bilinen kodlar; digerleri oldugu gibi kalir)."""
-        return KOD_DESENI.sub(lambda g: self._ad.get(g.group(0), g.group(0)), metin)
+        """Modelin yanitindaki kodlari gercek degerlerle degistirir (yalniz bu islemde gorulen, adi bilinen kodlar; digerleri oldugu gibi kalir).
+        Kodun yazimi toleransli taninir (buyuk/kucuk harf, Turkce karakter: Müşteri-01, MÜŞTERİ-01, Ci-03)."""
+        return KOD_ESNEK.sub(lambda g: self._ad.get(f"{_kanonik_onek(g.group(1))}-{g.group(2)}", g.group(0)), metin)

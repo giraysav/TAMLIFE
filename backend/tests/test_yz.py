@@ -65,10 +65,23 @@ def test_geri_donusumlu_maskeleme_ip_eposta_telefon_ve_adlar():
     assert "Alfa Holding" in g.maskele("Alfa Holding 10.1.2.3") and "10.1.2.3" not in g.maskele("Alfa Holding 10.1.2.3")  # gercek modda adlar kalir, IP yine maskelenir
 
 
+def test_coz_modelin_degistirdigi_kod_yazimlarini_da_geri_koyar():
+    t = Takma()
+    t.kod("Musteri", 7, "Alfa Holding")
+    t.kod("Musteri", 9, "Beta Gıda")
+    t.kod("CI", "x", "nw_li_x_01")
+    t.kod("TAM", 3, "Ali Veli")
+    # gercek olcum (2026-11-29): 2B model "Musteri-01" kodunu "Müşteri-01" diye Turkcelestirdi; geri koyma yazima duyarsiz olmali
+    assert t.coz("Müşteri-01'in riski; MÜŞTERİ-02 ve musteri-01; Ci-01 ile CI-01; Tam-01 ve TAM-01.") == "Alfa Holding'in riski; Beta Gıda ve Alfa Holding; nw_li_x_01 ile nw_li_x_01; Ali Veli ve Ali Veli."
+    assert t.coz("Müşteri-77 ve CI-05 kayıtlı değil; TAMAM-01 de kod değil") == "Müşteri-77 ve CI-05 kayıtlı değil; TAMAM-01 de kod değil"  # kaydi olmayan kod / kod olmayan metin oldugu gibi
+    assert t.coz("Müşteri-01") == "Alfa Holding" and t.coz("") == ""
+
+
 # --- saglayici (yerel, OpenAI uyumlu) -------------------------------------------------------------------------------------------------
 @pytest.fixture()
 def ortam(monkeypatch):
-    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL", "TAMLIFE_YZ_YEREL_ANAHTAR", "TAMLIFE_YZ_YEREL_CA", "TAMLIFE_YZ_YEREL_SURE", "TAMLIFE_YZ_YEREL_DUSUNME", "TAMLIFE_YZ_AJAN_SURE", "TAMLIFE_YZ_VERI_MODU"):
+    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL", "TAMLIFE_YZ_YEREL_ANAHTAR", "TAMLIFE_YZ_YEREL_CA", "TAMLIFE_YZ_YEREL_SURE", "TAMLIFE_YZ_YEREL_DUSUNME", "TAMLIFE_YZ_AJAN_SURE", "TAMLIFE_YZ_VERI_MODU",
+               "TAMLIFE_YZ_AJAN_MODU", "TAMLIFE_YZ_YORUM", "TAMLIFE_YZ_SENKRON", "TAMLIFE_YZ_YEREL_UYGULAMA", "TAMLIFE_YZ_YEREL_MODEL_DOSYASI", "TAMLIFE_YZ_YEREL_IPLIK", "TAMLIFE_YZ_YEREL_BAGLAM", "TAMLIFE_YZ_BOSTA_DK", "TAMLIFE_YZ_BASLATMA_SN"):
         monkeypatch.delenv(ad, raising=False)
     return monkeypatch
 
@@ -83,7 +96,43 @@ def test_durum_eksikleri_listeler_ve_veri_modu_adrese_gore(ortam):
     assert d["hazir"] is False and d["model"] is None and d["saglayici"] == "yerlesik" and set(d["eksik"]) == {"TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL"}
     _hazir(ortam)
     d = saglayici.durum()
-    assert d == {"hazir": True, "saglayici": "yerel", "model": "qwen3.5-4b", "mod": "gercek", "yerel_makine": True, "eksik": []}  # bu makinede: veri cikmaz, adlar kodlanmaz
+    assert d == {"hazir": True, "saglayici": "yerel", "model": "qwen3.5-4b", "mod": "gercek", "yerel_makine": True, "eksik": [], "ajan_modu": "hizli", "yorum_modu": "istege_bagli"}  # bu makinede: veri cikmaz, adlar kodlanmaz
+    ortam.setenv("TAMLIFE_YZ_AJAN_MODU", "ajan")
+    assert saglayici.ajan_modu() == "ajan" and saglayici.durum()["ajan_modu"] == "ajan"
+    ortam.setenv("TAMLIFE_YZ_AJAN_MODU", "bilinmeyen")
+    assert saglayici.ajan_modu() == "hizli"  # gecersiz deger: guvenli varsayilan (yavas donanimda ajan dongusu saatler surer)
+    ortam.delenv("TAMLIFE_YZ_AJAN_MODU")
+
+
+def test_senkron_cagrilar_yavas_donanimda_kapali_cagiranlar_kapali_yoluna_duser(ortam):
+    from app.onedesk import yz as tek_seferlik
+
+    _hazir(ortam)  # model ayarli ve erisilebilir olsa bile
+    d = tek_seferlik.durum()
+    assert saglayici.senkron_izin() is False and d["hazir"] is False and d["saglayici"] == "yerlesik" and d["model"] is None and "TAMLIFE_YZ_SENKRON=1" in d["eksik"]
+    assert saglayici.durum()["hazir"] is True  # model yorumu (arka plan) etkilenmez
+    with pytest.raises(UygulamaHatasi) as e:
+        tek_seferlik.tamamla("ozetle")  # SLA ozeti / Radar / RCA / ceviri yedegi: dakikalar tutacagina aninda kapali yola
+    assert e.value.kod == 503 and "TAMLIFE_YZ_SENKRON=1" in e.value.mesaj
+    ortam.setenv("TAMLIFE_YZ_SENKRON", "1")
+    d = tek_seferlik.durum()
+    assert saglayici.senkron_izin() is True and d == {"saglayici": "yerel", "hazir": True, "model": "qwen3.5-4b", "eksik": []}
+    ortam.delenv("TAMLIFE_YZ_SENKRON")
+    ortam.setenv("TAMLIFE_YZ_AJAN_MODU", "ajan")  # hizli donanim profili: senkron cagrilar da acik
+    assert saglayici.senkron_izin() is True and tek_seferlik.durum()["hazir"] is True
+    ortam.delenv("TAMLIFE_YZ_YEREL_ADRES")
+    assert tek_seferlik.durum()["hazir"] is False and "TAMLIFE_YZ_YEREL_ADRES" in tek_seferlik.durum()["eksik"] and "TAMLIFE_YZ_SENKRON=1" not in tek_seferlik.durum()["eksik"]
+
+
+def test_yorum_modu_varsayilan_istege_bagli_ayar_ve_istek_birlesimi(ortam):
+    assert saglayici.yorum_modu() == "istege_bagli"
+    assert saglayici.yorum_istenir_mi(None) is False and saglayici.yorum_istenir_mi(False) is False and saglayici.yorum_istenir_mi(True) is True  # her analize otomatik eklenmez: 5-8 dk, 3 cekirdek
+    ortam.setenv("TAMLIFE_YZ_YORUM", "otomatik")
+    assert saglayici.yorum_modu() == "otomatik" and saglayici.yorum_istenir_mi(None) is True and saglayici.yorum_istenir_mi(False) is False  # istek acikca hayir derse hayir
+    ortam.setenv("TAMLIFE_YZ_YORUM", "kapali")
+    assert saglayici.yorum_istenir_mi(True) is False and saglayici.durum()["yorum_modu"] == "kapali"  # yonetici kapattiysa istek de gecmez
+    ortam.setenv("TAMLIFE_YZ_YORUM", "bilinmeyen")
+    assert saglayici.yorum_modu() == "istege_bagli"
     _hazir(ortam, "http://10.20.30.40:8088")
     assert saglayici.durum()["mod"] == "takma" and saglayici.durum()["yerel_makine"] is False  # baska makine (yerel ag): adlar kodlanir
     ortam.setenv("TAMLIFE_YZ_VERI_MODU", "sayi")
@@ -155,12 +204,13 @@ def test_mesaj_istegi_dogru_kurar_ve_yaniti_doner(ortam):
 
     def sahte(url, basliklar, govde, zaman_asimi):
         gelen.update(url=url, basliklar=basliklar, govde=json.loads(govde), zaman_asimi=zaman_asimi)
-        return {"model": "qwen3.5-4b", "choices": [{"finish_reason": "stop", "message": {"content": "tamam"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}
+        return {"model": r"E:\TAMLIFE\var\yz\modeller\Qwen3.5-4B-Q4_K_M.gguf", "choices": [{"finish_reason": "stop", "message": {"content": "tamam"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}  # llama-server dosya yolunu yankilar
 
     ortam.setattr(saglayici, "_gonder", sahte)
     r = saglayici.mesaj(mesajlar=[{"role": "user", "content": "merhaba"}], sistem="sen bir ajansin", araclar=[{"name": "a", "description": "d", "input_schema": {"type": "object"}}], max_tokens=50, zaman_asimi=9)
     assert r["content"] == [{"type": "text", "text": "tamam"}] and r["usage"] == {"input_tokens": 3, "output_tokens": 1}
-    assert gelen["url"] == "http://127.0.0.1:8088/v1/chat/completions" and gelen["zaman_asimi"] == saglayici.VARSAYILAN_TUR_SURESI  # CPU'da yavas: en az varsayilan tur suresi
+    assert r["model"] == "qwen3.5-4b" and "E:" not in r["model"]  # sunucudaki dosya yolu istemciye / kayda gitmez; ayarlanan model adi doner
+    assert gelen["url"] == "http://127.0.0.1:8088/v1/chat/completions" and gelen["zaman_asimi"] == 9  # cagiranin verdigi sure AYNEN: senkron istek yavas modelde dakikalarca bloklanmaz
     g = gelen["govde"]
     assert g["model"] == "qwen3.5-4b" and g["max_tokens"] == 50 and g["stream"] is False and g["messages"][0] == {"role": "system", "content": "sen bir ajansin"} and g["tools"][0]["function"]["name"] == "a"
     assert "authorization" not in gelen["basliklar"]  # anahtar istenmez
@@ -168,11 +218,14 @@ def test_mesaj_istegi_dogru_kurar_ve_yaniti_doner(ortam):
     ortam.setenv("TAMLIFE_YZ_YEREL_DUSUNME", "1")
     saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])
     assert "chat_template_kwargs" not in gelen["govde"]
+    assert gelen["zaman_asimi"] == saglayici.VARSAYILAN_TUR_SURESI  # sure verilmezse ayar / varsayilan (600)
     ortam.delenv("TAMLIFE_YZ_YEREL_DUSUNME")
     ortam.setenv("TAMLIFE_YZ_YEREL_ANAHTAR", "yerel-anahtar")
     ortam.setenv("TAMLIFE_YZ_YEREL_SURE", "1200")
-    saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}], zaman_asimi=9)
+    saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}])
     assert gelen["basliklar"]["authorization"] == "Bearer yerel-anahtar" and gelen["zaman_asimi"] == 1200
+    saglayici.mesaj(mesajlar=[{"role": "user", "content": "x"}], zaman_asimi=40)
+    assert gelen["zaman_asimi"] == 40  # ayar yalniz varsayilani degistirir; acik sure her zaman onde
 
 
 def test_gecici_hatada_bir_kez_yeniden_dener_ulasilamazsa_sade_502(ortam):

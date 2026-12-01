@@ -181,6 +181,7 @@ def test_onedesk_yz_yorumu_yalniz_kok_sebep_gonderir(veri, monkeypatch):
     assert veri.post("/api/v1/onedesk/yz-yorum", headers=hdr).status_code == 503  # yerel uygulama ayari yok
     monkeypatch.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
     monkeypatch.setenv("TAMLIFE_YZ_YEREL_MODEL", "yerel-model")
+    monkeypatch.setenv("TAMLIFE_YZ_SENKRON", "1")  # senkron tek seferlik YZ cagrilari yavas donanimda kapali (hizli mod); burada acilir
     gonderilen = {}
 
     def sahte(url, basliklar, govde, zaman_asimi):

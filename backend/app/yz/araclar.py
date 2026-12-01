@@ -380,6 +380,16 @@ def baglam_olustur(db: Session, user: Principal, mod: str) -> Baglam:
     return Baglam(db=db, user=user, takma=takma_olustur(db, mod))
 
 
+def ozet(sonuc: dict[str, Any]) -> str:
+    """Iz icin arac sonucunun kisa ozeti (ajan ve kural tabanli analiz ortak kullanir)."""
+    if "hata" in sonuc:
+        return "hata: " + str(sonuc["hata"])[:120]
+    for anahtar in ("satirlar", "ci", "donemler", "kategoriler", "olcumler", "en_eski_acik_kayitlar", "tamlar"):
+        if isinstance(sonuc.get(anahtar), list):
+            return f"{len(sonuc[anahtar])} satır"
+    return f"{len(sonuc)} alan"
+
+
 def calistir(b: Baglam, ad: str, girdi: object) -> dict[str, Any]:
     """Araci calistirir. Hata modele {"hata": ...} olarak doner (AracHatasi mesaji; beklenmeyen hata sade metin). Cikti boyutu sinirlidir."""
     arac = ARACLAR.get(ad)

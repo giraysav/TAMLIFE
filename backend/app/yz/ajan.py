@@ -55,16 +55,6 @@ class Iptal(Exception):
     """Kullanici analizi iptal etti."""
 
 
-def _ozet(sonuc: dict[str, Any]) -> str:
-    """Iz icin arac sonucunun kisa ozeti."""
-    if "hata" in sonuc:
-        return "hata: " + str(sonuc["hata"])[:120]
-    for anahtar in ("satirlar", "ci", "donemler", "kategoriler", "olcumler", "en_eski_acik_kayitlar", "tamlar"):
-        if isinstance(sonuc.get(anahtar), list):
-            return f"{len(sonuc[anahtar])} satır"
-    return f"{len(sonuc)} alan"
-
-
 def _blok_metni(icerik: list[dict[str, Any]]) -> str:
     return "".join(b.get("text", "") for b in icerik if isinstance(b, dict) and b.get("type") == "text").strip()
 
@@ -131,7 +121,7 @@ def calistir(
             a0 = time.monotonic()
             sonuc = araclar.calistir(b, str(c.get("name")), c.get("input"))
             sure_ms = round((time.monotonic() - a0) * 1000)
-            kaydet({"tur": "arac", "arac": c.get("name"), "girdi": b.takma.coz(json.dumps(c.get("input") or {}, ensure_ascii=False))[:300], "sonuc": _ozet(sonuc), "hata": "hata" in sonuc, "ms": sure_ms})
+            kaydet({"tur": "arac", "arac": c.get("name"), "girdi": b.takma.coz(json.dumps(c.get("input") or {}, ensure_ascii=False))[:300], "sonuc": araclar.ozet(sonuc), "hata": "hata" in sonuc, "ms": sure_ms})
             sonuclar.append({"type": "tool_result", "tool_use_id": c.get("id"), "content": json.dumps(sonuc, ensure_ascii=False, default=str), "is_error": "hata" in sonuc})
         mesajlar.append({"role": "user", "content": sonuclar})
     return {

@@ -21,10 +21,17 @@ ZAMAN_ASIMI = 40
 EN_COK_GRUP = 8
 
 
+SENKRON_KAPALI = ("TAMLIFE_YZ_SENKRON=1",)
+
+
 def durum() -> dict[str, Any]:
-    """Arayuze: saglayici ve hazir olup olmadigi (anahtar degeri ASLA donmez). Kapaliyken saglayici 'yerlesik' (YZ'siz yerlesik ozet)."""
+    """Arayuze: saglayici ve hazir olup olmadigi (anahtar degeri ASLA donmez). Kapaliyken saglayici 'yerlesik' (YZ'siz yerlesik ozet).
+    Bu cagrilar istek yaniti bekledigi icin yavas donanimda (hizli mod) KAPALI sayilir (saglayici.senkron_izin): cagiranlar mevcut 'YZ kapali' yoluna duser
+    (yerlesik ozet, ceviri kurulum ipucu); model yalniz YZ Analizi'nde arka planda calisir."""
     d = saglayici.durum()
-    return {"saglayici": d["saglayici"], "hazir": d["hazir"], "model": d["model"], "eksik": d["eksik"]}
+    izin = saglayici.senkron_izin()
+    hazir = d["hazir"] and izin
+    return {"saglayici": d["saglayici"] if hazir else "yerlesik", "hazir": hazir, "model": d["model"] if hazir else None, "eksik": [*d["eksik"], *([] if izin else SENKRON_KAPALI)]}
 
 
 def istem(gruplar: list[dict]) -> str:
@@ -46,7 +53,9 @@ def yorumla(gruplar: list[dict]) -> str:
 
 def tamamla(icerik: str, *, sistem: str = "", max_tokens: int = 1200, zaman_asimi: int = ZAMAN_ASIMI, sinir: int = 6000) -> str:
     """Tek istek, duz metin yanit. Kapaliysa 503; anahtar degeri hicbir hata metnine girmez. Istek metni modele gitmeden maskelenir, yanit geri cozulur."""
-    saglayici.hazir_olmali()
+    d = durum()
+    if not d["hazir"]:
+        raise UygulamaHatasi(503, m("YZ kapalı: ", "AI is disabled: ") + ", ".join(d["eksik"]) + m(" gerekli.", " required."))
     with oturum() as db:
         takma = araclar.takma_olustur(db, saglayici.veri_modu())
     yanit = saglayici.mesaj(mesajlar=[{"role": "user", "content": takma.maskele(icerik)}], sistem=sistem, max_tokens=max_tokens, zaman_asimi=zaman_asimi)
