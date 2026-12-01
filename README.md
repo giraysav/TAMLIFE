@@ -1,6 +1,10 @@
 # TAMLIFE v3.5: İşletim Belgesi
 
-> © 2026 Giray Sav · Tüm hakları saklıdır. Kodun sahibi ve geliştiricisi: **Giray Sav** (Technical Account Manager; Fullstack Designer). Ayrıntı: [NOTICE](NOTICE).
+> © [TAMLife 2026](mailto:TAMLIFE@turkcell.com.tr) · Giray Sav · TEAM-TAM at [Turkcell Superonline](https://superonline.net/kurumsal) · Tüm hakları saklıdır. Kodun sahibi ve geliştiricisi: **Giray Sav** (Technical Account Manager; Fullstack Designer). Ayrıntı: [NOTICE](NOTICE).
+>
+> **Proje ekibi (TEAM-TAM):** Full-Stack Designer: Giray Sav · Architecture: Ömer Murat Arık · Project Lead: Kaan Üstün · UX / UI Test: Berat Kağan Koçak, Tolga Avtan · QA & Perf.: Sevil Yenihan Kazar. Arayüzde alt bilgideki “TEAM-TAM” üzerine gelince gösterilir (`ekran-react/public/telif.js`).
+>
+> Panel tasarımı tamamen yapay zekâ ile, [Turkcell SAKA](https://saka.turkcell.com.tr) platformu kullanılarak geliştirilmiştir.
 
 Kurumsal müşteri ekiplerinin (TAM) paneli. Alarm, şikayet/talep, envanter (CMDB), devre performansı, skor ve aylık rapor tek müşteri kartında; Müşteri Erken Uyarı riskli müşteriyi nedeniyle birlikte öne çıkarır.
 
@@ -131,7 +135,7 @@ Ayarlar `backend/.env` dosyasındadır (**git dışı; asla commit etmeyin, GitH
 
 ```powershell
 cd E:\TAMLIFE\backend
-..\.venv\Scripts\python -m pytest            # ~35 sn, 195 test (tests/)
+..\.venv\Scripts\python -m pytest            # ~40 sn, 234 test (tests/)
 ..\.venv\Scripts\python -m pytest tests_v35  # ~6 dk, v3.5 paketi: 734 geçer, 111 gerekçeli atlanır
 
 cd E:\TAMLIFE\ekran-react
@@ -184,26 +188,62 @@ Utilizasyon > **Excel Modeli** ve **Kapasite Modeli** sekmeleri (2026-11-28, DEM
 TAM doluluğu ve en az taşımalı dengeleme önerisi; `app/skor/kapasite.py`) ve `PUT /api/v1/skor/model/excel` (atama Excel'i bellekte okunur, panelle karşılaştırılır;
 `app/skor/excel_atama.py`). İkisi de **hiçbir şey kaydetmez**; varsayılan saatler ölçülmemiş planlama varsayımlarıdır, ekranda denenir.
 
-### YZ Analiz Ajanı (2026-11-29)
-Müşteri kartındaki **✦ YZ ile analiz et** ve Müşteri Yönetimi sayfasındaki **✦ YZ ile portföy analizi** düğmeleri sağdan bir panel açar. Ajan panel verisini
-**salt okunur araçlarla** (`app/yz/araclar.py`: portföy, müşteri listesi/detayı, kayıt trendi, CI ve kategori kırılımı, açık kayıtlar, erken uyarı, ekip yükü, devre
-performansı) kendisi sorgular, adım adım düşünür (adımlar canlı görünür) ve Özet / Bulgular / Riskler / Öneriler / Eksik veri raporu yazar. Kullanıcı yalnız kendi
-görebildiği kartlarla çalışır; analiz arka planda koşar, geçmiş `yz_analiz` tablosundadır (migration 0037).
+### YZ Analizi (2026-11-29)
+Müşteri kartındaki **✦ YZ ile analiz et** ve Müşteri Yönetimi sayfasındaki **✦ YZ ile portföy analizi** düğmeleri sağdan bir panel açar. Analiz, panelin **salt okunur
+araçlarıyla** (`app/yz/araclar.py`: portföy, müşteri listesi/detayı, kayıt trendi, CI ve kategori kırılımı, açık kayıtlar, erken uyarı, ekip yükü, devre performansı)
+yapılır ve Özet / Bulgular / Riskler / Öneriler / Eksik veri raporu üretir. Kullanıcı yalnız kendi görebildiği kartlarla çalışır; analiz arka planda koşar, geçmiş
+`yz_analiz` tablosundadır (migration 0037). İki mod vardır (`TAMLIFE_YZ_AJAN_MODU`):
+
+- **`hizli` (varsayılan, bu sunucu için):** **kural tabanlı bulgu motoru** (`app/yz/bulgu.py`) araçları sabit planla kendisi çağırır ve eşiklerle yorumlar: trend ivmesi
+  (son 6 takvim ayı, kaydı olmayan aylar 0; tamamlanmamış ay sayılmaz; sıfır tabanlı sıçrama yakalanır), tek CI'da yoğunlaşma, kapanma süresi uzaması, kayıt birikimi, mesai dışı
+  yoğunluk, uzun süredir açık kayıtlar (şikayet / talep ve alarm ayrı eşiklerle; alarm en fazla "orta"), devre erişilebilirliği / paket kaybı (her devrenin en güncel ayı),
+  erken uyarı, aylık rapor (ayın ilk 12 günü 2 ay öncesi beklenir), portföy sırası, ekip yükü. Rapor **1-3 sn'de, modelsiz** hazırdır; her bulgu sayıyı ve okunur kaynak adını
+  gösterir; araç hata verirse "bulgu yok / normal" denmez, **Eksik veri**'ye yazılır. Eşikler kalibre edilmemiştir (kodda gerekçeleriyle; 2026-12-01'de 193 müşteriyle canlı
+  veride tarandı). **Model yorumu** (`app/yz/hizli.py`) yalnız kullanıcı isteyince eklenir: yüksek/orta bulguların kısa özeti yerel modele verilir, 3-4 cümlelik yönetici yorumu
+  gelir; arka planda koşar, rapor beklemeden okunur, iptal edilebilir ve **kuyruğa girer**: tek yuvalı model olduğundan aynı anda tek yorum, en çok 3 bekleyen, kullanıcı başına
+  1 yorum; yorum bekleyen işler "aktif analiz" sayılmaz (anlık kural tabanlı analiz kilitlenmez). Aynı kodlu bulgular için yorum önbellekten gelir (önbellekte yalnız ham, kodlu
+  metin durur; ad çözümü her istekte o isteğin defteriyle yapılır, müşteriler arası ad sızmaz); modelin bulgularda geçmeyen sayıları işaretlenir.
+  `TAMLIFE_YZ_YORUM` = `istege_bagli` (varsayılan) | `otomatik` | `kapali`.
+- **`ajan` (hızlı donanım: GPU ya da AVX2'li işlemci):** modelin kendisi araçları çağırır, adım adım düşünür (adımlar canlı görünür). Bu sunucuda saatler sürer, kullanılmaz.
+
+**Neden iki katman:** bu sanal makinede (4 vCPU, GPU yok, AVX yok) model çok yavaş: aynı gerçek müşteri bulgularıyla ölçülen yorum **2B ≈ 3,5-4 dk, kalite zayıf** (farklı
+bulguların sayılarını birbirine karıştırdı, "576 alarmı sıfırla" gibi anlamsız adımlar yazdı, kod yazımını bozdu) · **4B ≈ 11 dk, kalite iyi** (her adım ayrı bir bulguya karşılık
+geliyor). Bu yüzden güvenilir olan kural tabanlı rapor anında verilir, model yalnız istenince ve dar bir işle (kısa yorum, sayı tekrarı yasak) çalışır; yorum başlığında
+"bulgularla birlikte okuyun" uyarısı vardır. Varsayılan model **4B** seçildi (kalite ağır bastı; arayüz ilk tıklamada "≈ 11 dk" gösterir). Kaynak artınca (AVX2 / GPU) süre 1-2 dk'ya
+iner ve `ajan` modu açılabilir. Denenen ve bırakılan: sabit "En kritik risk: / 1) 2) 3)" çıktı kalıbı (2B girdiyi aynen kopyaladı, 160 token'da kesildi).
 
 **YZ yerel çalışır: dış API ve anahtar yok, veri dışarı çıkmaz** (2026-11-29 kullanıcı kararı). Model, sunucuda (ya da yerel ağdaki bir makinede) çalışan bir
 uygulamadan (llama.cpp `llama-server`, Ollama, LM Studio, vLLM) OpenAI uyumlu uçla (`/v1/chat/completions`, araç çağırma) çağrılır (`app/yz/saglayici.py`).
 Adres bu makineyse adlar olduğu gibi gider (veri makineden çıkmaz); başka makineyse müşteri / CI / kişi adları kodlanır (`Musteri-07`, yanıtta yerelde
 geri konur). IP / e-posta / telefon her modda kodlanır. Mod: `TAMLIFE_YZ_VERI_MODU` = `gercek` | `takma` | `sayi` (varsayılan adrese göre).
 
-Açmak için `backend/.env`: `TAMLIFE_YZ_YEREL_ADRES=http://127.0.0.1:8088`, `TAMLIFE_YZ_YEREL_MODEL=qwen3.5-4b` (uygulamanın sunduğu model adı); isteğe bağlı
-`TAMLIFE_YZ_YEREL_ANAHTAR`, `TAMLIFE_YZ_YEREL_SURE` (bir model turu için azami sn, varsayılan 600), `TAMLIFE_YZ_AJAN_SURE` (bir analiz için, varsayılan 900).
-Ayar eksikse düğme çalışmaz, panel eksikleri gösterir. **Kurulu olan:** `E:\TAMLIFE\var\yz\` altında llama.cpp (`llama\`, b12843, CPU x64) ve
-`modeller\Qwen3.5-4B-Q4_K_M.gguf` (Apache-2.0, sağlama toplamı doğrulandı); `llama-server.exe -m <model> --host 127.0.0.1 --port 8088 -c 4096 --jinja -a qwen3.5-4b`.
-**Donanım uyarısı:** bu sanal makine işlemcinin AVX / AVX2 / AVX-512 komutlarını gizliyor (Hyper-V uyumluluk modu): llama.cpp yalnız SSE4.2 ile saniyede ~1 token
-üretiyor, kullanılamaz. Sanallaştırma yöneticisi `Set-VMProcessor -CompatibilityForMigrationEnabled $false` ile açmalı (VM kapalıyken) ya da model AVX2'li /
-GPU'lu başka bir makinede çalıştırılıp adres ona verilmeli. Aynı araçlar **MCP sunucusu** olarak da açılır (SAKA'daki Claude Code panel verisini sorgulayabilir):
+**Model yorumunu açmak** için `backend/.env` (ayar yoksa analiz yine çalışır, yalnız yorum düğmesi çıkmaz):
+```
+TAMLIFE_YZ_YEREL_ADRES=http://127.0.0.1:8088
+TAMLIFE_YZ_YEREL_MODEL=qwen3.5-4b
+TAMLIFE_YZ_YEREL_UYGULAMA=E:\TAMLIFE\var\yz\llama\llama-server.exe
+TAMLIFE_YZ_YEREL_MODEL_DOSYASI=E:\TAMLIFE\var\yz\modeller\Qwen3.5-4B-Q4_K_M.gguf
+TAMLIFE_YZ_YEREL_SURE=1800
+TAMLIFE_YZ_YORUM_TAHMIN_SN=660
+```
+(`YEREL_SURE`: 4B yorum ~11 dk sürer, varsayılan 600 sn yetmez. `YORUM_TAHMIN_SN`: ölçüm birikene dek arayüzde gösterilen tahmin. Daha hızlı / hafif seçenek için 2B: model adı `qwen3.5-2b`,
+dosya `Qwen3.5-2B-Q4_K_M.gguf`, süre ~240 sn, kalite zayıf.)
+`UYGULAMA` + `MODEL_DOSYASI` ayarlıysa **uygulamayı panel yönetir** (`app/yz/yerel_sunucu.py`): yorum istenince başlatır (model yüklenmesi ~10-60 sn), `TAMLIFE_YZ_BOSTA_DK`
+(varsayılan 10) dakika boşta kalınca kapatır. **En düşük işlemci önceliği (Idle)**: panel süreci servis sarmalayıcısı tarafından zaten BelowNormal çalıştırılır, model aynı seviyede olsaydı
+panelle eşit yarışırdı (2026-12-01'de ağır işler canlı paneli aç bırakıp erişilemez yaptı); Idle ile model yalnız boş işlemciyi kullanır, `-t 3` iş parçacığı (`TAMLIFE_YZ_YEREL_IPLIK`), `-c 2048` bağlam
+(`TAMLIFE_YZ_YEREL_BAGLAM`), tek yuva, prompt önbelleği; Windows iş nesnesiyle panel kapanırsa uygulama da kapanır, yetim kalmaz. Günlük: `var\yz\llama-server.log`.
+İki yol ayarlı değilse (Ollama, LM Studio, başka makine) panel hiçbir şey başlatmaz, yalnız adrese bağlanır. Diğer ayarlar: `TAMLIFE_YZ_YEREL_ANAHTAR`,
+`TAMLIFE_YZ_YEREL_SURE` (süre verilmeyen model turu, varsayılan 600 sn; senkron çağrılar kendi sürelerini kullanır), `TAMLIFE_YZ_AJAN_SURE` (ajan, varsayılan 900).
+**Kurulu olan:** `E:\TAMLIFE\var\yz\` altında llama.cpp (`llama\`, b12843, CPU x64) ve `modeller\` içinde Qwen3.5 0.8B / 2B / 4B Q4_K_M (Apache-2.0, sağlama toplamları doğrulandı).
+**Hız ölçümü (4 vCPU, AVX yok, SSE4.2; prompt / üretim tok/sn):** 0.8B ≈ 10 / 5,5 · 2B ≈ 3,9 / 2,3 · **4B ≈ 1,5 / 1,0**.
+**Ağır deneme uyarısı:** canlı sunucuda test paketi, model denemesi, tarayıcı otomasyonu gibi ağır işleri `Idle` öncelikle (`Start-Process ... ; $p.PriorityClass = 'Idle'`) çalıştırın; normal öncelikli iş BelowNormal çalışan paneli aç bırakır.
+**Donanım uyarısı:** bu sanal makine işlemcinin AVX / AVX2 / AVX-512 komutlarını gizliyor (Hyper-V uyumluluk modu). Sanallaştırma yöneticisi
+`Set-VMProcessor -CompatibilityForMigrationEnabled $false` ile açarsa (VM kapalıyken) hız birkaç kat artar; ya da model AVX2'li / GPU'lu başka bir makinede çalıştırılıp adres ona
+verilir (adres bu makine değilse adlar kodlanır). Aynı araçlar **MCP sunucusu** olarak da açılır (SAKA'daki Claude Code panel verisini sorgulayabilir):
 çalışma dizini `E:\TAMLIFE\backend` iken `claude mcp add tamlife -- E:\TAMLIFE\.venv\Scripts\python.exe -m app.yz.mcp`.
-Tek seferlik YZ çağrıları (`app/onedesk/yz.py`: SLA özeti, Radar, RCA, çeviri yedeği) da aynı yerel çekirdeği kullanır.
+Tek seferlik SENKRON YZ çağrıları (`app/onedesk/yz.py`: SLA özeti, Radar, RCA yorumu, çeviri yedeği; istek yanıtı 40-120 sn bekler) aynı yerel çekirdeği kullanır ama **yavaş
+profilde (`hizli`) kapalıdır**: model dakikalar tuttuğundan zaman aşımına düşer (çeviri 8000, SLA 3000 token ister) ve çeviri kurulum ipucunu gölgelerdi. Çağıranlar mevcut "YZ kapalı"
+yoluna düşer (yerleşik özet, çeviri kurulum ipucu). Hızlı donanımda `TAMLIFE_YZ_AJAN_MODU=ajan` ya da `TAMLIFE_YZ_SENKRON=1` ile açılır.
 
 
 Kapasite modelinde TAM'lar 8 saat çalışır ama SPOC'tur (mesai dışında aranabilir / eskalasyon yapılabilir; **nöbet sistemi yoktur**): kayıtlar açılış saatine göre mesai içi / akşam / hafta sonu

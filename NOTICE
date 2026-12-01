@@ -6,3 +6,18 @@ Bu deponun kaynak kodu, derlenmis arayuzu, veritabani semasi, kurulum betikleri 
 Yazili izin olmadan kopyalanamaz, degistirilemez, dagitilamaz ya da baska bir urunde kullanilamaz.
 
 Gelistirici: Giray Sav - Technical Account Manager (ana gorev), Fullstack Designer
+
+Gorunen telif satiri (arayuzde giris ekrani ve yan menu alt bilgisi; iki ortali satir):
+  © TAMLife 2026 · Giray Sav
+  TEAM-TAM at Turkcell Superonline · Tüm hakları saklıdır.
+  "TAMLife 2026" TAMLIFE@turkcell.com.tr adresine (mailto), "Turkcell Superonline" https://superonline.net/kurumsal adresine baglidir.
+  "TEAM-TAM" uzerine gelince proje ekibi ve Turkcell SAKA baglantisi gosterilir.
+
+Proje ekibi (TEAM-TAM, Turkcell Superonline):
+  Full-Stack Designer : Giray Sav
+  Architecture        : Ömer Murat Arık
+  Project Lead        : Kaan Üstün
+  UX / UI Test        : Berat Kağan Koçak, Tolga Avtan
+  QA & Perf.          : Sevil Yenihan Kazar
+
+Panel tasarımı tamamen yapay zekâ ile, Turkcell SAKA (https://saka.turkcell.com.tr) platformu kullanılarak geliştirilmiştir.
