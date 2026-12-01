@@ -196,7 +196,8 @@ yapılır ve Özet / Bulgular / Riskler / Öneriler / Eksik veri raporu üretir.
 
 - **`hizli` (varsayılan, bu sunucu için):** **kural tabanlı bulgu motoru** (`app/yz/bulgu.py`) araçları sabit planla kendisi çağırır ve eşiklerle yorumlar: trend ivmesi
   (son 6 takvim ayı, kaydı olmayan aylar 0; tamamlanmamış ay sayılmaz; sıfır tabanlı sıçrama yakalanır), tek CI'da yoğunlaşma, kapanma süresi uzaması, kayıt birikimi, mesai dışı
-  yoğunluk, uzun süredir açık kayıtlar (şikayet / talep ve alarm ayrı eşiklerle; alarm en fazla "orta"), devre erişilebilirliği / paket kaybı (her devrenin en güncel ayı),
+  yoğunluk, uzun süredir açık kayıtlar (eşikler **gerçek yaş dağılımına** göre: şikayet 7 gün orta / 14 gün yüksek; talep 14 gün düşük / 60 gün orta; alarm yaşa değil **birikimin büyüklüğüne**:
+  ≥10 açık alarm düşük, ≥100 orta; yalnız şikayet "yüksek" olabilir), devre erişilebilirliği / paket kaybı (her devrenin en güncel ayı),
   erken uyarı, aylık rapor (ayın ilk 12 günü 2 ay öncesi beklenir), portföy sırası, ekip yükü. Rapor **1-3 sn'de, modelsiz** hazırdır; her bulgu sayıyı ve okunur kaynak adını
   gösterir; araç hata verirse "bulgu yok / normal" denmez, **Eksik veri**'ye yazılır. Eşikler kalibre edilmemiştir (kodda gerekçeleriyle; 2026-12-01'de 193 müşteriyle canlı
   veride tarandı). **Model yorumu** (`app/yz/hizli.py`) yalnız kullanıcı isteyince eklenir: yüksek/orta bulguların kısa özeti yerel modele verilir, 3-4 cümlelik yönetici yorumu

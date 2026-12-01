@@ -10,6 +10,7 @@ from typing import ClassVar
 
 import pytest
 from conftest import kayit_ekle
+from sqlalchemy import update
 from test_yz import _baglam, _veri
 
 from app.db import oturum
@@ -99,7 +100,9 @@ def test_kategori_kurali_tek_kategori_bilgi_tasimaz():
     assert bulgu.kategori_kurali({**iki, "toplam_kayit": 5}, "sikayet") == []
 
 
-def test_acik_kayit_kurali_tur_basina_esikler_alarm_yuksek_olmaz():
+def test_acik_kayit_kurali_gercek_yas_dagilimina_gore_esikler_talep_ve_alarm_yuksek_olmaz():
+    """2026-12-01 gercek yas dagilimi (musteri ailesi basina en eski acik kayit): sikayet ortanca 3,7 gun; talep ortanca 32 gun, %33'u >= 180 gun; alarm ortanca 129 gun."""
+
     def acik(**turler):
         return {t: {"en_eski_acik_kayitlar": [{"tur": t, "yas_gun": y, "kategori": "X", "ci": "CI-01"} for y in yaslar]} for t, yaslar in turler.items()}
 
@@ -107,13 +110,21 @@ def test_acik_kayit_kurali_tur_basina_esikler_alarm_yuksek_olmaz():
     y = bulgu.acik_kurali(acik(sikayet=(20, 3)), sayac)
     assert _basliklar(y) == ["Uzun süredir açık şikayet kayıtları"] and y[0].seviye == "yuksek" and "20 gündür" in y[0].kanit
     assert "incelenen en eski 2 açık şikayet kaydın 1'i 7 günden eski" in y[0].kanit and "Toplam açık şikayet: 13." in y[0].kanit  # liste sinirli: toplam sayac ayri verilir
-    assert bulgu.acik_kurali(acik(talep=(9,)), None)[0].seviye == "orta" and bulgu.acik_kurali(acik(sikayet=(3, 6)), sayac) == [] and bulgu.acik_kurali({}, sayac) == []
-    # alarm: gercek veride 103/193 musteri "yuksek" cikti (alarmlar yuzlerce gun kapanmiyor) -> en fazla 'orta'
+    assert bulgu.acik_kurali(acik(sikayet=(9,)), None)[0].seviye == "orta" and bulgu.acik_kurali(acik(sikayet=(3, 6)), sayac) == [] and bulgu.acik_kurali({}, sayac) == []
+    # talep: haftalar surer, eskiler yaygin -> 14 gun dusuk, 60 gun orta, ASLA yuksek (14 gunde 43 musteri yuksek cikiyordu)
+    assert bulgu.acik_kurali(acik(talep=(9,)), None) == [] and bulgu.acik_kurali(acik(talep=(20,)), None)[0].seviye == "dusuk"
+    t = bulgu.acik_kurali(acik(talep=(272,)), {"talep": 1})
+    assert t[0].seviye == "orta" and "Toplam açık talep: 1." in t[0].kanit
+    # alarm: yas degil BIRIKIMIN BUYUKLUGU (alarmlar neredeyse hic kapanmaz; ortanca en eski yas 129 gun)
     a = bulgu.acik_kurali(acik(alarm=(240, 100)), sayac)
-    assert _basliklar(a) == ["Uzun süredir kapanmamış alarmlar"] and a[0].seviye == "orta" and "Toplam açık alarm: 581." in a[0].kanit and "kapatın" in a[0].eylem
-    assert bulgu.acik_kurali(acik(alarm=(20,)), sayac)[0].seviye == "dusuk" and bulgu.acik_kurali(acik(alarm=(10,)), sayac) == []
-    karma = bulgu.acik_kurali(acik(sikayet=(15,), talep=(8,), alarm=(300,)), sayac)  # her tur ayri bulgu; alarmlar sikayet / talebi gizlemez
-    assert [(b.baslik, b.seviye) for b in karma] == [("Uzun süredir açık şikayet kayıtları", "yuksek"), ("Uzun süredir açık talep kayıtları", "orta"), ("Uzun süredir kapanmamış alarmlar", "orta")]
+    assert _basliklar(a) == ["Çok sayıda kapanmamış alarm"] and a[0].seviye == "orta" and "581 açık alarm var" in a[0].kanit and "kapatın" in a[0].eylem
+    assert bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 1}) == []  # tek eski alarm: gurultu (gercek veride musteri 9)
+    assert bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 12})[0].seviye == "dusuk"
+    assert bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 99})[0].seviye == "dusuk" and bulgu.acik_kurali(acik(alarm=(129,)), {"alarm": 100})[0].seviye == "orta"
+    assert bulgu.acik_kurali(acik(alarm=(20,)), {"alarm": 500}) == []  # 30 gunden genc birikim alarm hijyeni degil
+    karma = bulgu.acik_kurali(acik(sikayet=(15,), talep=(70,), alarm=(300,)), sayac)  # her tur ayri bulgu; alarmlar sikayet / talebi gizlemez
+    assert [(b.baslik, b.seviye) for b in karma] == [("Uzun süredir açık şikayet kayıtları", "yuksek"), ("Uzun süredir açık talep kayıtları", "orta"), ("Çok sayıda kapanmamış alarm", "orta")]
+    assert all(b.seviye != "yuksek" for b in bulgu.acik_kurali(acik(talep=(400,), alarm=(400,)), {"alarm": 5000, "talep": 50}))  # talep ve alarm hicbir kosulda yuksek degil
 
 
 def test_devre_kurali_erisilebilirlik_ve_paket_kaybi_oran_olarak():
@@ -373,12 +384,15 @@ def test_bilinmeyen_sayilar_uydurmayi_yakalar():
 # --- gercek veriyle musteri ve portfoy analizi -------------------------------------------------------------------------------------------
 def test_musteri_analizi_gercek_veriyle_kanitli_bulgu_uretir():
     _, _, alfa, _, _ = _veri()
-    kayit_ekle(alfa, "alarm", gun_once=20, durum="open", adet=12, ci="nw_li_cust_alfa_01_nw_rt_ne80", kategori="AVAILABILITY")  # eski acik + tek CI'da yogunlasma
+    kayit_ekle(alfa, "alarm", gun_once=40, durum="open", adet=12, ci="nw_li_cust_alfa_01_nw_rt_ne80", kategori="AVAILABILITY")  # eski acik + tek CI'da yogunlasma
+    with oturum() as db:
+        db.execute(update(Customer).where(Customer.id == alfa).values(alarm_count=30))  # sayac kayit_ekle ile guncellenmez: 30 acik alarm (birikim: >= 10 ve en eskisi >= 30 gun)
+        db.commit()
     with oturum() as db:
         s = bulgu.musteri_analizi(_baglam(db), db.get(Customer, alfa))
     basliklar = _basliklar(s.bulgular)
-    assert "Tek CI'da yoğunlaşma (tekrarlayan arıza)" in basliklar and "Uzun süredir kapanmamış alarmlar" in basliklar  # 20 gunluk acik alarm: 'dusuk' (alarm yas esigi 14 gun)
-    assert next(x for x in s.bulgular if x.baslik.startswith("Uzun süredir kapanmamış")).seviye == "dusuk"
+    assert "Tek CI'da yoğunlaşma (tekrarlayan arıza)" in basliklar and "Çok sayıda kapanmamış alarm" in basliklar  # 30 acik alarm, en eskisi 40 gun: birikim 'dusuk' (>= 100 olsa 'orta')
+    assert next(x for x in s.bulgular if x.baslik.startswith("Çok sayıda kapanmamış")).seviye == "dusuk"
     assert s.bulgular[0].seviye == "yuksek" and s.ozet_satiri.startswith("Musteri-01 (SA, Finans, final skor 88)")
     assert [x.seviye for x in s.bulgular] == sorted((x.seviye for x in s.bulgular), key=lambda k: bulgu.SEVIYE_SIRASI[k])  # onem sirasi
     araclar_ = [a["arac"] for a in s.adimlar]

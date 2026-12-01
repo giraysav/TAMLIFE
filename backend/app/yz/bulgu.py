@@ -49,9 +49,12 @@ CI_EN_AZ = 10
 KATEGORI_PAY = 0.40
 MESAI_DISI = {"alarm": 0.65, "sikayet": 0.40, "talep": 0.40}  # alarmlar dogasi geregi gece de gelir: portfoy ortalamasi ~%65 (alarm), ~%29 (sikayet)
 MESAI_DISI_EN_AZ = 15
-# Acik kayit yasi (gun -> seviye, buyukten kucuge). Sikayet / talep insanlarin kapattigi kayitlardir: eski olmasi gercek risk. ALARM ise cogu kez otomatik
-# acilir ve kapatilmaz (portfoyde 4.900 acik alarm, yuzlerce gun acik): 'yuksek' vermek her musteriyi kirmiziya boyar (103/193 oldu), bu yuzden en fazla 'orta'.
-ACIK_ESIK = {"sikayet": ((14.0, "yuksek"), (7.0, "orta")), "talep": ((14.0, "yuksek"), (7.0, "orta")), "alarm": ((60.0, "orta"), (14.0, "dusuk"))}
+# Acik kayit yasi (gun -> seviye, buyukten kucuge). Esikler 2026-12-01'de GERCEK yas dagilimina bakilarak secildi (musteri ailesi basina en eski acik kayit):
+#   sikayet: ortanca 3,7 gun, p90 62 -> 7 / 14 gun anlamli (yalniz ~%18 aile >= 14 gun); yuksek yalniz burada (insan kapatir, acil).
+#   talep  : ortanca 32 gun, %33'u >= 180 gun (talepler haftalar surer, eskiler yaygin) -> 14 gun dusuk, 60 gun orta; asla yuksek (14 gunde 43 musteri yuksek cikiyordu).
+#   alarm  : ortanca 129 gun, %66'si >= 90 gun (alarmlar neredeyse hic kapanmaz): yas AYIRT EDICI DEGIL, birikimin BUYUKLUGU anlamli -> ALARM_BIRIKIM (sayi + yas).
+ACIK_ESIK = {"sikayet": ((14.0, "yuksek"), (7.0, "orta")), "talep": ((60.0, "orta"), (14.0, "dusuk"))}
+ALARM_BIRIKIM = ((100, 30.0, "orta"), (10, 30.0, "dusuk"))  # (en az acik alarm sayisi, en eski alarm yasi gun, seviye): 581 acik alarmi olan ile 1 alarmi olan ayni degil
 ACIK_ALARM_EN_AZ = 10  # portfoy sirasi bulgusu icin en az bu kadar acik alarm (hepsi 0 iken "2. sirada" demek anlamsiz)
 ERISIM_ORTA = 0.999
 ERISIM_YUKSEK = 0.995
@@ -205,7 +208,8 @@ def kategori_kurali(kat: dict, tur: str) -> list[Bulgu]:
 
 def acik_kurali(acik: dict[str, dict], sayac: dict | None = None) -> list[Bulgu]:
     """Tur basina (sikayet / talep / alarm) en eski acik kayitlar -> yas bulgusu. acik_kayitlar araci yalniz EN ESKI birkac kaydi doner (adet siniri); toplam acik
-    sayisi musteri_detayi'ndaki sayaclardan gelir. Esikler ACIK_ESIK: alarm sikayet / talepten ayri ve daha dusuk seviyede (bkz. ACIK_ESIK aciklamasi)."""
+    sayisi musteri_detayi'ndaki sayaclardan gelir. Esikler gercek yas dagilimina gore secildi (bkz. ACIK_ESIK / ALARM_BIRIKIM aciklamasi): sikayet yas esigiyle, talep daha
+    genis yas esigiyle (asla yuksek), alarm YAS ile degil BIRIKIMIN BUYUKLUGU ile (alarmlar neredeyse hic kapanmaz: yas ayirt edici degil)."""
     sonuc: list[Bulgu] = []
     for tur in ("sikayet", "talep", "alarm"):
         satirlar = (acik.get(tur) or {}).get("en_eski_acik_kayitlar") or []
@@ -213,21 +217,29 @@ def acik_kurali(acik: dict[str, dict], sayac: dict | None = None) -> list[Bulgu]
         if not yaslar:
             continue
         en_eski = max(yaslar)
+        ad = KAYIT_ADI[tur]
+        toplam = (sayac or {}).get(tur)
+        if tur == "alarm":
+            n = int(toplam) if toplam else len(yaslar)
+            seviye = next((sv for en_az, yas, sv in ALARM_BIRIKIM if n >= en_az and en_eski >= yas), None)
+            if seviye is None:
+                continue
+            sonuc.append(Bulgu(
+                seviye, "Çok sayıda kapanmamış alarm", f"{n} açık alarm var; en eskisi {_s(en_eski)} gündür açık (alarmlar uzun süre kapanmıyor).", "acik_kayitlar",
+                "Kapanmayan alarm ya kalıcı bir arızayı ya da kapatılması unutulmuş kaydı gösterir; birikim izleme gürültüsü yaratır ve SLA raporlamasını bozar.",
+                "Bu alarmların hâlâ geçerli olup olmadığını belirleyin: kalıcı arıza ise kök neden talebi açın, değilse kayıtları kapatın.", "Açık alarm sayısının belirgin azalması.",
+            ))  # fmt: skip
+            continue
         seviye = next((sv for esik, sv in ACIK_ESIK[tur] if en_eski >= esik), None)
         if seviye is None:
             continue
         alt = ACIK_ESIK[tur][-1][0]
         eski = sum(1 for y in yaslar if y >= alt)
-        ad = KAYIT_ADI[tur]
-        toplam = (sayac or {}).get(tur)
         kanit = f"En eski açık {ad} {_s(en_eski)} gündür açık; incelenen en eski {len(yaslar)} açık {ad} kaydın {eski}'i {alt:.0f} günden eski." + (f" Toplam açık {ad}: {toplam}." if toplam else "")
-        if tur == "alarm":
-            baslik, risk = "Uzun süredir kapanmamış alarmlar", "Kapanmayan alarm ya kalıcı bir arızayı ya da kapatılması unutulmuş kaydı gösterir; ikisi de izleme gürültüsü yaratır ve SLA raporlamasını bozar."
-            eylem = "Bu alarmların hâlâ geçerli olup olmadığını belirleyin: kalıcı arıza ise kök neden talebi açın, değilse kaydı kapatın."
-        else:
-            baslik, risk = f"Uzun süredir açık {ad} kayıtları", f"Bekleyen {ad} kaydı müşteri tarafında güven kaybına ve SLA ihlaline yol açar."
-            eylem = f"Bekleyen {ad} kayıtlarının sahibini ve bekleme nedenini belirleyin; müşteriye durum bilgisi verin."
-        sonuc.append(Bulgu(seviye, baslik, kanit, "acik_kayitlar", risk, eylem, f"{alt:.0f} günü aşan açık {ad} kalmaması."))
+        sonuc.append(Bulgu(
+            seviye, f"Uzun süredir açık {ad} kayıtları", kanit, "acik_kayitlar", f"Bekleyen {ad} kaydı müşteri tarafında güven kaybına ve SLA ihlaline yol açar.",
+            f"Bekleyen {ad} kayıtlarının sahibini ve bekleme nedenini belirleyin; müşteriye durum bilgisi verin.", f"{alt:.0f} günü aşan açık {ad} kalmaması.",
+        ))  # fmt: skip
     return sonuc
 
 
