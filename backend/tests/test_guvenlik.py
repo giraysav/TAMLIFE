@@ -132,4 +132,5 @@ def test_telif_bilgisi_kodda_ve_saglik_ucunda(istemci):
     import app
 
     assert app.__author__ == "Giray Sav"
-    assert "Giray Sav" in istemci.get("/api/v1/health").json()["data"]["copyright"]
+    telif = istemci.get("/api/v1/health").json()["data"]["copyright"]
+    assert "Giray Sav" in telif and telif.startswith("© TAMLife 2026") and "TEAM-TAM" in telif and "Turkcell Superonline" in telif
