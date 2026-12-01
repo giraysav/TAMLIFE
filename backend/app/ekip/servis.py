@@ -112,10 +112,10 @@ def kisi_cumlesi(s: dict) -> str:
         if s["rapor_beklenen"]:
             parcalar.append(
                 m(
-                    f"{s['musteri']} müşteri portföyünü yönetiyor; takip edilen rapor dönemlerinde {s['rapor_atilan']}/{s['rapor_beklenen']} "
-                    f"rapor gönderdi (%{s['uyum']} uyum, {_uyum_kelimesi(s['uyum'])}).",
-                    f"Manages a portfolio of {s['musteri']} customers; sent {s['rapor_atilan']}/{s['rapor_beklenen']} reports in the "
-                    f"tracked report periods ({s['uyum']}% compliance, {_uyum_kelimesi(s['uyum'])}).",
+                    f"{s['musteri']} müşteri portföyünü yönetiyor; bu ayın rapor döneminde {s['rapor_atilan']}/{s['rapor_beklenen']} "
+                    f"çatı müşteri raporu gönderdi (%{s['uyum']} uyum, {_uyum_kelimesi(s['uyum'])}).",
+                    f"Manages a portfolio of {s['musteri']} customers; sent {s['rapor_atilan']}/{s['rapor_beklenen']} parent-customer reports "
+                    f"in this month's report period ({s['uyum']}% compliance, {_uyum_kelimesi(s['uyum'])}).",
                 )
             )
         else:
@@ -195,8 +195,10 @@ def ekip_cumlesi(satirlar: list[dict], risk_var: bool) -> str | None:
 
 def ozet(db: Session, user: Principal) -> dict:
     bugun = _bugun()
-    # Yalniz tamamlanmis rapor donemleri beklenir; Ekim 2026 oncesi sayilmaz (ortak.RAPOR_UYUM_BASLANGICI, 2026-11-03).
-    rapor_aylari = rapor_uyum_aylari(bugun)
+    # 2026-12-01 kullanici: kutu yalniz CATI musteri sayisini yazar (istirak ayri rapor birimi sayilmaz), 'raporu atilmamaktadir' isaretliler dusulur ve
+    # tek bir donem gosterilir (bu ay hazirlanan rapor = onceki ay): "157 / 316" (birim x ay) yerine "atilan / cati musteri". Ekim 2026 oncesi sayilmaz
+    # (ortak.RAPOR_UYUM_BASLANGICI): rapor_uyum_aylari'nin SON ayi bu ayin donemidir.
+    rapor_aylari = rapor_uyum_aylari(bugun)[-1:]
     uyeler = _uyeler(db, user)
     kimlikler = {u.id for u in uyeler}
     musteriler = list(db.scalars(select(Customer)))
@@ -226,7 +228,7 @@ def ozet(db: Session, user: Principal) -> dict:
     for u in uyeler:
         hepsi = sahip.get(u.id, [])
         catilar = [c for c in hepsi if c.parent_id is None]
-        birimler = [c.id for c in hepsi if rapor_bekleniyor_mu(c)]
+        birimler = [c.id for c in catilar if rapor_bekleniyor_mu(c)]  # yalniz cati musteri; muaf (raporu atilmamaktadir) dusulur
         gonderilen = sum(1 for b in birimler for ay in rapor_aylari if (b, ay) in atilan)
         beklenen = len(birimler) * len(rapor_aylari)
         skor = tam_skor_ozeti([] if u.id in disi else catilar)

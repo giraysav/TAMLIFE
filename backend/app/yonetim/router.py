@@ -152,6 +152,7 @@ def _filtre(
     q: str = Query(default="", max_length=100),
     bas: str = Query(default="", max_length=10),
     bit: str = Query(default="", max_length=10),
+    gun: str = Query(default="", max_length=10),
 ) -> dict[str, Any]:
     return {
         "aksiyon": olay,
@@ -161,6 +162,7 @@ def _filtre(
         "q": q,
         "bas": gunlukler.tarih_oku(bas),
         "bit": gunlukler.tarih_oku(bit, gun_sonu=True),
+        "gun": gunlukler.tarih_oku(gun),  # agactaki gun dugumu (yerel takvim gunu, YYYY-MM-DD)
     }
 
 
@@ -175,16 +177,16 @@ def gunluk_listesi(
     return ok(gunlukler.sorgula(db, sayfa=sayfa, adet=adet, **filtre))
 
 
-@router.get("/gunlukler/kullanicilar")
-def gunluk_kullanicilari(
+@router.get("/gunlukler/gunler")
+def gunluk_gunleri(
     filtre: dict[str, Any] = Depends(_filtre),
     sayfa: int = Query(default=1, ge=1),
-    adet: int = Query(default=50, ge=1, le=200),
+    adet: int = Query(default=31, ge=1, le=200),
     admin: Principal = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Denetim olaylari kullanici agaci: kullanici basina ozet + son giris IP'si (olaylar dugum acilinca /gunlukler?kullanici=)."""
-    return ok(gunlukler.kullanicilar(db, sayfa=sayfa, adet=adet, **filtre))
+    """Denetim olaylari TARIH agaci: gun basina ozet (olaylar dugum acilinca /gunlukler?gun=YYYY-MM-DD)."""
+    return ok(gunlukler.gunler(db, sayfa=sayfa, adet=adet, **filtre))
 
 
 @router.get("/gunlukler.csv")

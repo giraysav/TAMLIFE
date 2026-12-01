@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import re
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from conftest import ORIGIN, PAROLA, giris, kullanici_ekle
 from starlette.requests import Request
@@ -86,10 +89,11 @@ def test_personel_yonetim_uclarina_giremez(istemci):
     kullanici_ekle("tcdeneme")
     giris(istemci, "tcdeneme")
     assert istemci.get("/api/v1/yonetim/gunlukler").status_code == 403
-    assert istemci.get("/api/v1/yonetim/gunlukler/kullanicilar").status_code == 403
+    assert istemci.get("/api/v1/yonetim/gunlukler/gunler").status_code == 403
 
 
-def test_denetim_agaci_kullaniciya_gore_ve_son_giris_ip(istemci):
+def test_denetim_agaci_tarihe_gore_gun_dugumu_yerel_gun_ve_filtreler(istemci):
+    """2026-12-01 kullanici: agac kullaniciya degil TARIHE gore. Gun = yerel (UTC+3) takvim gunu; dugum acilinca o gunun olaylari (gun=YYYY-MM-DD) gelir."""
     kullanici_ekle("yonetici", "admin")
     kullanici_ekle("TCdeneme")
     giris(istemci, "TCdeneme", "yanlis")
@@ -97,12 +101,21 @@ def test_denetim_agaci_kullaniciya_gore_ve_son_giris_ip(istemci):
     istemci.cookies.clear()
     istemci.headers.pop("x-csrf-token", None)
     giris(istemci, "yonetici")
-    r = istemci.get("/api/v1/yonetim/gunlukler/kullanicilar").json()["data"]
-    satir = next(k for k in r["kullanicilar"] if k["kullanici"].lower() == "tcdeneme")
-    assert (satir["olay"], satir["red"]) == (2, 1)
-    assert satir["son_giris"] and satir["son_giris_ip"] == "testclient"
-    olaylar = istemci.get("/api/v1/yonetim/gunlukler", params={"kullanici": "tcdeneme"}).json()["data"]
+    r = istemci.get("/api/v1/yonetim/gunlukler/gunler").json()["data"]
+    assert r["toplam"] >= 1 and "kullanicilar" not in r
+    bugun = r["gunler"][0]  # en yeni gun ustte
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", bugun["gun"]) and bugun["olay"] >= 3 and bugun["red"] >= 1 and bugun["kisi"] >= 2
+    yerel_bugun = (datetime.now(UTC) + timedelta(hours=3)).strftime("%Y-%m-%d")
+    assert bugun["gun"] == yerel_bugun  # gun UTC degil yerel takvim gunu
+    olaylar = istemci.get("/api/v1/yonetim/gunlukler", params={"gun": bugun["gun"]}).json()["data"]
+    assert olaylar["toplam"] == bugun["olay"]  # dugum acilinca o gunun TUM olaylari
+    assert istemci.get("/api/v1/yonetim/gunlukler", params={"gun": "2020-01-01"}).json()["data"]["toplam"] == 0
+    # kullanici filtresi agaci daraltir (agac kullaniciya gore degil ama kullanici suzulebilir)
+    f = istemci.get("/api/v1/yonetim/gunlukler/gunler", params={"kullanici": "tcdeneme"}).json()["data"]["gunler"][0]
+    assert (f["olay"], f["red"], f["kisi"]) == (2, 1, 1)
+    olaylar = istemci.get("/api/v1/yonetim/gunlukler", params={"kullanici": "tcdeneme", "gun": bugun["gun"]}).json()["data"]
     assert olaylar["toplam"] == 2 and {s["sonuc"] for s in olaylar["satirlar"]} == {"allow", "deny"}
+    assert all(s["ip"] == "testclient" for s in olaylar["satirlar"] if s["olay"] == "login")
 
 
 @pytest.mark.parametrize("deger", ["=cmd|' /C calc'!A0", "+1+1", "-2", "@SUM(A1)", "\tx"])

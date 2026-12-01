@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Giray Sav. Tum haklari saklidir. TAMLIFE paneli - izinsiz kopyalanamaz, dagitilamaz.
 """Log yonetimi: kalici denetim olaylari (audit_event), arama, CSV disa aktarim, aktif oturumlar.
 
-Eski yaklasim (uretim): kisi basina ayri tablo (u_<id>). Burada TEK tablo + indeksli filtre; kisi/olay/sonuc/zaman suzulur.
+Eski yaklasim (uretim): kisi basina ayri tablo (u_<id>). Burada TEK tablo + indeksli filtre; kisi/olay/sonuc/zaman suzulur. Agac TARIHE gore (gun dugumu).
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import csv
 import io
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, select
+from sqlalchemy import case, func, literal_column, select
 from sqlalchemy.orm import Session
 
 from app import session as oturum
@@ -26,7 +26,10 @@ def kalici_yaz(satir: dict[str, str]) -> None:
     yazici(satir)
 
 
-def _suz(*, aksiyon: str, sonuc: str, kullanici: str, modul: str, q: str, bas: datetime | None, bit: datetime | None):
+YEREL_FARK = timedelta(hours=3)  # Turkiye: UTC+3, yaz saati yok. Olaylar UTC saklanir; agacin gunu YEREL takvim gunudur (ekranda gorunen saatle ayni)
+
+
+def _suz(*, aksiyon: str, sonuc: str, kullanici: str, modul: str, q: str, bas: datetime | None, bit: datetime | None, gun: datetime | None = None):
     sorgu = select(AuditEvent)
     if aksiyon.strip():
         sorgu = sorgu.where(AuditEvent.action.startswith(aksiyon.strip(), autoescape=True))
@@ -42,6 +45,8 @@ def _suz(*, aksiyon: str, sonuc: str, kullanici: str, modul: str, q: str, bas: d
         sorgu = sorgu.where(AuditEvent.at >= bas)
     if bit is not None:
         sorgu = sorgu.where(AuditEvent.at < bit)
+    if gun is not None:  # agactaki gun dugumu: YEREL takvim gunu [gun 00:00, ertesi gun 00:00) = UTC'ye cevrilmis aralik
+        sorgu = sorgu.where(AuditEvent.at >= gun - YEREL_FARK, AuditEvent.at < gun + timedelta(days=1) - YEREL_FARK)
     return sorgu
 
 
@@ -67,45 +72,32 @@ def _satir(e: AuditEvent) -> dict[str, object]:
     }
 
 
-def kullanicilar(db: Session, *, sayfa: int = 1, adet: int = 50, **filtre) -> dict[str, object]:
-    """Denetim olaylarinin kullaniciya gore agaci (2026-11-26 kullanici: 'kullanici adlarina gore tree, artiya basinca ne yaptigi').
-    Ayni filtreler gecerli; kullanici basina olay / red sayisi, ilk-son olay ve son basarili girisin zamani + IP'si. Olaylarin kendisi
-    acilan dugumde /gunlukler?kullanici=<ad> ile sayfali gelir. Siralama: en son islem yapan ustte."""
+def _yerel_gun(db: Session, kolon):
+    """Olay zamaninin YEREL (UTC+3) takvim gunu 'YYYY-MM-DD'. Bicim ve fark SQL'e gomulur (bagli parametre degil): GROUP BY ile SELECT ayni ifadeyi gorur."""
+    if db.get_bind().dialect.name == "sqlite":
+        return func.strftime(literal_column("'%Y-%m-%d'"), kolon, literal_column("'+3 hours'"))
+    return func.to_char(kolon + YEREL_FARK, literal_column("'YYYY-MM-DD'"))
+
+
+def gunler(db: Session, *, sayfa: int = 1, adet: int = 31, **filtre) -> dict[str, object]:
+    """Denetim olaylarinin TARIHE gore agaci (2026-12-01 kullanici: 'kullanici bazli degil tarih bazli tree'). Ayni filtreler gecerli; gun basina olay / red / farkli kullanici
+    sayisi ve ilk-son olay zamani. Olaylarin kendisi acilan dugumde /gunlukler?gun=YYYY-MM-DD ile sayfali gelir. Siralama: en yeni gun ustte."""
     yazici.bosalt(zorla=True)
     alt = _suz(**filtre).subquery()
-    anahtar = func.lower(alt.c.actor)
-    gruplu = (
-        select(
-            func.min(alt.c.actor).label("kullanici"),
-            func.count().label("olay"),
-            func.sum(case((alt.c.outcome == "deny", 1), else_=0)).label("red"),
-            func.min(alt.c.at).label("ilk"),
-            func.max(alt.c.at).label("son"),
-        )
-        .group_by(anahtar)
-    )
+    gun = _yerel_gun(db, alt.c.at).label("gun")
+    gruplu = select(
+        gun,
+        func.count().label("olay"),
+        func.sum(case((alt.c.outcome == "deny", 1), else_=0)).label("red"),
+        func.count(func.distinct(func.lower(alt.c.actor))).label("kisi"),
+        func.min(alt.c.at).label("ilk"),
+        func.max(alt.c.at).label("son"),
+    ).group_by(gun)
     toplam = db.scalar(select(func.count()).select_from(gruplu.subquery())) or 0
     sayfa, atla, adet = sayfa_bilgisi(sayfa, adet, toplam)
-    satirlar = db.execute(gruplu.order_by(func.max(alt.c.at).desc()).offset(atla).limit(adet)).all()
-    adlar = [s.kullanici.lower() for s in satirlar]
-    girisler: dict[str, AuditEvent] = {}
-    if adlar:
-        # son basarili giris (filtreden bagimsiz): kullanicinin panele en son hangi IP'den girdigi
-        son_id = (
-            select(func.max(AuditEvent.id))
-            .where(AuditEvent.action == "login", AuditEvent.outcome == "allow", func.lower(AuditEvent.actor).in_(adlar))
-            .group_by(func.lower(AuditEvent.actor))
-        )
-        for e in db.scalars(select(AuditEvent).where(AuditEvent.id.in_(son_id))):
-            girisler[e.actor.lower()] = e
-    sonuc = []
-    for s in satirlar:
-        g = girisler.get(s.kullanici.lower())
-        sonuc.append({
-            "kullanici": s.kullanici, "olay": int(s.olay or 0), "red": int(s.red or 0), "ilk": iso(s.ilk), "son": iso(s.son),
-            "son_giris": iso(g.at) if g else None, "son_giris_ip": (g.ip or "") if g else "",
-        })  # fmt: skip
-    return {"toplam": toplam, "sayfa": sayfa, "adet": adet, "kullanicilar": sonuc}
+    satirlar = db.execute(gruplu.order_by(gun.desc()).offset(atla).limit(adet)).all()
+    sonuc = [{"gun": s.gun, "olay": int(s.olay or 0), "red": int(s.red or 0), "kisi": int(s.kisi or 0), "ilk": iso(s.ilk), "son": iso(s.son)} for s in satirlar]
+    return {"toplam": toplam, "sayfa": sayfa, "adet": adet, "gunler": sonuc}
 
 
 def sorgula(db: Session, *, sayfa: int = 1, adet: int = 50, **filtre) -> dict[str, object]:

@@ -81,25 +81,25 @@ def test_ekip_ozeti_yonetici_tum_ekibi_gorur(client, monkeypatch):
     assert veri["satirlar"][0]["ad"] == "ayse"
     a = s["ayse"]
     bugun = servis._bugun()
-    donem_sayisi = len(rapor_uyum_aylari(bugun))  # 2026-11-03: Ekim 2026 doneminden itibaren
-    assert a["musteri"] == 2 and a["rapor_beklenen"] == 3 * donem_sayisi and a["rapor_atilan"] == 1
-    assert a["uyum"] == round(100 / (3 * donem_sayisi))
+    donem_sayisi = len(rapor_uyum_aylari(bugun)[-1:])  # 2026-12-01: yalniz bu ayin donemi; yalniz CATI musteri (ayri raporlu istirak sayilmaz)
+    assert a["musteri"] == 2 and a["rapor_beklenen"] == 2 * donem_sayisi and a["rapor_atilan"] == 1
+    assert a["uyum"] == round(100 / (2 * donem_sayisi))
     assert (a["alarm"], a["sikayet"], a["talep"], a["kapanan"], a["risk"]) == (2, 1, 3, 4, 3)
     assert a["final_skor"] == 80.0 and a["agirlik_puani"] == 40.0
     assert a["bugun"] == "yillik_izin" and a["bugun_ad"] == "Yıllık İzin" and (a["online"], a["yuzyuze"]) == (6, 4)
     assert a["proje_acik"] == 2 and a["proje_kapanan"] == 1 and [i["baslik"] for i in a["onemli_isler"]] == ["Kritik iş"]
     assert (
-        "skoru 80,0" in a["cumle"] and "bugün yıllık izin" in a["cumle"] and f"1/{3 * donem_sayisi} rapor" in a["cumle"] and "kritik seviyede" in a["cumle"]
+        "skoru 80,0" in a["cumle"] and "bugün yıllık izin" in a["cumle"] and f"1/{2 * donem_sayisi} çatı müşteri raporu" in a["cumle"] and "orta seviyede" in a["cumle"]
     )
     m = s["mehmet"]
     assert m["puanlama_disi"] is True and m["final_skor"] is None and m["risk"] == 17 and m["bugun"] is None
     assert "takvim kaydı yok" in m["cumle"]
-    assert veri["sayilar"] == {"kisi": 2, "kritik_uyum": 2, "yuksek_risk": 1, "acik_proje": 2}  # "bugun izinli" kutusu kalkti (2026-10-14)
+    assert veri["sayilar"] == {"kisi": 2, "kritik_uyum": 1, "yuksek_risk": 1, "acik_proje": 2}  # "bugun izinli" kutusu kalkti (2026-10-14)
     # riskli utilizasyon: ayse Alfa (skor 80) 3 acik kayit -> R = 3 x 0,8 = 2,4; p = 2,4 / 18,4; U = 40 -> 40 x (1 + p)
     assert a["risk_puani"] == 2.4 and a["risk_orani"] == round(2.4 / 18.4, 3) and a["riskli_utilizasyon"] == round(40 * (1 + round(2.4 / 18.4, 3)), 1)
     assert "Risk ağırlıklı utilizasyonu" in a["cumle"]
     assert m["risk_puani"] == 10.2 and m["riskli_utilizasyon"] is None  # puanlama disi: utilizasyon yok, risk puani yine hesaplanir
-    assert veri["cumle"] == "2 TAM'ın rapor uyumu kritik seviyede (%50 altı) · 1 TAM yüksek risk yükü taşıyor."
+    assert veri["cumle"] == "1 TAM'ın rapor uyumu kritik seviyede (%50 altı) · 1 TAM yüksek risk yükü taşıyor."
 
 
 def test_ekip_ozeti_uye_yalniz_kendini_gorur(client, monkeypatch):
@@ -142,8 +142,8 @@ def test_ekip_ozeti_her_modulun_kutusu(client, monkeypatch):
     assert (k["musteri"]["deger"], k["musteri"]["alt"]) == (3, "çatı · 2 iştirak")  # ayse 2 + mehmet 1 cati; ayse 2 istirak
     assert k["onedesk"]["deger"] == 2 + 1 + 3 + 10 + 7 and k["onedesk"]["ton"] == "kirmizi"
     bugun = servis._bugun()
-    donem_sayisi = len(rapor_uyum_aylari(bugun))
-    assert k["rapor"]["deger"] == f"1/{4 * donem_sayisi}" and str(bugun.year) in k["rapor"]["alt"]
+    donem_sayisi = len(rapor_uyum_aylari(bugun)[-1:])
+    assert k["rapor"]["deger"] == f"1/{3 * donem_sayisi}" and str(bugun.year) in k["rapor"]["alt"]
     assert k["proje"]["deger"] == 2 and "1 yüksek/kritik" in k["proje"]["alt"]
     assert k["takvim_ozet"]["deger"] == 10  # ayse: yil icinde 6 online + 4 yuz yuze
     # kullanici 2026-10-14 13:36Z cikardi
@@ -156,6 +156,20 @@ def test_ekip_ozeti_her_modulun_kutusu(client, monkeypatch):
     k = {x["id"]: x for x in client.get("/api/v1/ekip/ozet").json()["data"]["moduller"]}
     assert k["musteri"]["deger"] == 2 and k["onedesk"]["deger"] == 6  # TeamMember: kisiye bagli kutular yalniz kendisi
     assert "utilizasyon" not in k and "roller" not in k  # yalniz admin moduller kutu acmaz
+
+
+def test_rapor_kutusu_yalniz_cati_sayar_muaf_dusulur_ayri_raporlu_istirak_sayilmaz(client, monkeypatch):
+    """2026-12-01 kullanici: kutu yalniz CATI musteri sayisini yazar; 'raporu atilmamaktadir' isaretli cati sayidan DUSULUR; istirak (ayri raporlu olsa da) sayilmaz."""
+    _kurulum(client, monkeypatch)
+    with Session(engine()) as db:
+        ayse = db.scalar(select(AppUser.id).where(AppUser.username == "ayse"))
+        db.add(Customer(external_key="X1", name="Muaf Cati", owner_id=ayse, report_exempt=True))
+        db.commit()
+    veri = client.get("/api/v1/ekip/ozet").json()["data"]
+    a = next(x for x in veri["satirlar"] if x["ad"] == "ayse")
+    d = len(rapor_uyum_aylari(servis._bugun())[-1:])
+    assert a["musteri"] == 3 and a["rapor_beklenen"] == 2 * d  # 3 cati, biri muaf: beklenen 2; ayri raporlu istirak (Alfa Istirak) sayilmaz
+    assert a["rapor_atilan"] == 1 and a["uyum"] == round(100 / (2 * d))
 
 
 def test_ozet_eszamanli_istekte_tek_hesap_paylasilir_sirali_istekte_taze(monkeypatch):
