@@ -651,26 +651,31 @@ def durum_listesi(db: Session, user: Principal, ay: int, yil: int, tip: str, tam
     return {"yil": yil, "ay": ay, "tip": tip, "satirlar": satirlar}
 
 
-RAPOR_KAZANC_DK = 15  # 2026-11-27 kullanici: "adam gun sayisini 15 dk uzerinden cati + istirak toplam musteri sayisina gore"
+RAPOR_KAZANC_DK = 5  # 2026-12-01 kullanici: "aylik rapor hesabini 5 dk uzerinden"; 2026-11-27'deki 15 dk ve cati + istirak TUM kart sayisi yerine
 IS_GUNU_SAAT = 8
 
 
+def _gun(saat: float) -> str:
+    return f"{saat / IS_GUNU_SAAT:.2f}"
+
+
 @musteri_alani.tum_alanlarda
-def rapor_kazanci(db: Session) -> dict:
-    """Aylik raporun panelden hazirlanmasiyla kazanilan sure: paneldeki her musteri karti (cati + istirak, tum alanlar: Musteri
-    Yonetimi + Toptan + Baglantili) basina RAPOR_KAZANC_DK."""
-    cati, istirak = db.execute(select(func.count().filter(Customer.parent_id.is_(None)), func.count().filter(Customer.parent_id.is_not(None)))).one()
-    toplam = int(cati or 0) + int(istirak or 0)
-    saat = toplam * RAPOR_KAZANC_DK / 60
-    gun_ay = saat / IS_GUNU_SAAT
+def rapor_kazanci(db: Session, ay: int, yil: int) -> dict:
+    """Aylik raporun panelden hazirlanmasiyla kazanilan sure (adam-gun). 2026-12-01 kullanici: YALNIZ raporu GONDERILEN musteriler (rapor birimleri; katalogdaki tum kart
+    sayisi degil) x RAPOR_KAZANC_DK. Secilen donemin hesabi ana deger; yil icindeki (Ocak..secilen ay) toplami da metinde."""
+    tum = {c.id: c for c in db.scalars(select(Customer))}  # tum alanlar (Musteri Yonetimi + Toptan + Baglantili): dekorator alan suzgecini kaldirir
+    atilan = len(_atilan_birimler(db, tum, ay, yil))
+    yil_atilan = sum(len(_atilan_birimler(db, tum, a, yil)) for a in range(1, ay + 1))
+    saat, yil_saat = atilan * RAPOR_KAZANC_DK / 60, yil_atilan * RAPOR_KAZANC_DK / 60
+    tr, en = f"{ay_adi(ay)} {yil}", f"{ay_adi(ay, 'en')} {yil}"
     return {
-        "cati": int(cati or 0), "istirak": int(istirak or 0), "musteri": toplam, "dakika": RAPOR_KAZANC_DK,
-        "saat_ay": round(saat, 1), "adam_gun_ay": round(gun_ay, 1), "adam_gun_yil": round(gun_ay * 12),
+        "atilan": atilan, "dakika": RAPOR_KAZANC_DK, "saat_ay": round(saat, 1), "adam_gun_ay": round(saat / IS_GUNU_SAAT, 2),
+        "yil_atilan": yil_atilan, "adam_gun_yil": round(yil_saat / IS_GUNU_SAAT, 2),
         "baslik": m("Aylık rapor kazancı", "Monthly report time saved"),
-        "deger": m(f"{gun_ay:.1f} adam-gün / ay".replace(".", ","), f"{gun_ay:.1f} person-days / month"),
+        "deger": m(f"{_gun(saat)} adam-gün".replace(".", ","), f"{_gun(saat)} person-days"),
         "metin": m(
-            f"{toplam} müşteri ({int(cati or 0)} çatı + {int(istirak or 0)} iştirak) × {RAPOR_KAZANC_DK} dk = ayda {saat:.1f} saat · yılda {round(gun_ay * 12)} adam-gün".replace(".", ","),
-            f"{toplam} customers ({int(cati or 0)} parent + {int(istirak or 0)} affiliate) × {RAPOR_KAZANC_DK} min = {saat:.1f} hours a month · {round(gun_ay * 12)} person-days a year",
+            f"{tr}: gönderilen {atilan} rapor × {RAPOR_KAZANC_DK} dk = {saat:.1f} saat · {yil} yılı toplamı: {yil_atilan} rapor = {_gun(yil_saat)} adam-gün".replace(".", ","),
+            f"{en}: {atilan} reports sent × {RAPOR_KAZANC_DK} min = {saat:.1f} hours · {yil} total: {yil_atilan} reports = {_gun(yil_saat)} person-days",
         ),
     }  # fmt: skip
 
@@ -701,7 +706,7 @@ def durum_ozeti(db: Session, user: Principal, ay: int, yil: int) -> dict:
         satir["atilan" if c.id in atilanlar else "bekleyen"] += 1
     sirali = sorted(satirlar.values(), key=lambda s: (s["id"] is None, tr_kucuk(s["ad"])))  # "-" satiri hep sonda
     return {"yil": yil, "ay": ay, "satirlar": sirali, "toplam": {k: sum(s[k] for s in sirali) for k in ("musteri", "atilan", "bekleyen", "muaf")},
-            "kazanc": rapor_kazanci(db)}  # fmt: skip
+            "kazanc": rapor_kazanci(db, ay, yil)}  # fmt: skip
 
 
 # --- gecmis rapor ice aktarma (2026-10-31) ----------------------------------------------------------------

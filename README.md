@@ -243,13 +243,13 @@ panelle eşit yarışırdı (2026-12-01'de ağır işler canlı paneli aç bıra
 İki yol ayarlı değilse (Ollama, LM Studio, başka makine) panel hiçbir şey başlatmaz, yalnız adrese bağlanır. Diğer ayarlar: `TAMLIFE_YZ_YEREL_ANAHTAR`,
 `TAMLIFE_YZ_YEREL_SURE` (süre verilmeyen model turu, varsayılan 600 sn; senkron çağrılar kendi sürelerini kullanır), `TAMLIFE_YZ_AJAN_SURE` (ajan, varsayılan 900).
 **Kurulu olan:** `E:\TAMLIFE\var\yz\` altında llama.cpp (`llama\`, b12843, CPU x64) ve `modeller\` içinde Qwen3.5 0.8B / 2B / 4B Q4_K_M (Apache-2.0, sağlama toplamları doğrulandı).
-**Hız ölçümü (4 vCPU, AVX yok, SSE4.2; prompt / üretim tok/sn):** 0.8B ≈ 10 / 5,5 · 2B ≈ 3,9 / 2,3 · **4B ≈ 1,5 / 1,0**.
+**Hız ölçümü (prompt / üretim tok/sn, AVX yok, SSE4.2):** 4 vCPU (26 Kasım–1 Aralık): 0.8B ≈ 10 / 5,5 · 2B ≈ 3,9 / 2,3 · 4B ≈ 1,5 / 1,0. **8 vCPU / 32 GB (1 Aralık, Idle öncelikle, alt sınır):** 2B `-t 4` ≈ 6,1 / 4,4 · **4B `-t 7` ≈ 2,9 / 2,1** (`-t 4` ≈ 2,4 / 1,9) → 4B yorum ≈ 3-4 dk (eskiden ≈ 11 dk). `TAMLIFE_YZ_YEREL_IPLIK=6`. AVX2 açılınca (uyumluluk modu) birkaç kat daha hızlanır: `var\yedek\kaynak_kontrol.ps1 -Hiz` ölçer.
 **Ağır deneme uyarısı:** canlı sunucuda test paketi, model denemesi, tarayıcı otomasyonu gibi ağır işleri `Idle` öncelikle (`Start-Process ... ; $p.PriorityClass = 'Idle'`) çalıştırın; normal öncelikli iş BelowNormal çalışan paneli aç bırakır.
 **Donanım uyarısı:** bu sanal makine işlemcinin AVX / AVX2 / AVX-512 komutlarını gizliyor (Hyper-V uyumluluk modu). Sanallaştırma yöneticisi
 `Set-VMProcessor -CompatibilityForMigrationEnabled $false` ile açarsa (VM kapalıyken) hız birkaç kat artar; ya da model AVX2'li / GPU'lu başka bir makinede çalıştırılıp adres ona
 verilir (adres bu makine değilse adlar kodlanır). Aynı araçlar **MCP sunucusu** olarak da açılır (SAKA'daki Claude Code panel verisini sorgulayabilir):
 çalışma dizini `E:\TAMLIFE\backend` iken `claude mcp add tamlife -- E:\TAMLIFE\.venv\Scripts\python.exe -m app.yz.mcp`.
-Tek seferlik SENKRON YZ çağrıları (`app/onedesk/yz.py`: SLA özeti, Radar, RCA yorumu, çeviri yedeği; istek yanıtı 40-120 sn bekler) aynı yerel çekirdeği kullanır ama **yavaş
+**Kayıt Takibi > Çözüm tavsiyeleri > YZ yorumu** (2026-12-01) ARKA PLAN işidir (`POST /api/v1/onedesk/yz-yorum` → iş kimliği, ilerleme `GET /api/v1/yz/analiz/{id}`): senkron kapısına bağlı değildir, model ayarlıysa yavaş profilde de çalışır; kuyruk, iptal, kullanıcı başına tek yorum ve geçmiş YZ Analizi ile ortaktır; modele yalnız kök neden metni ve sayılar gider. Tek seferlik SENKRON YZ çağrıları (`app/onedesk/yz.py`: SLA özeti, Radar, çeviri yedeği; istek yanıtı 40-120 sn bekler) aynı yerel çekirdeği kullanır ama **yavaş
 profilde (`hizli`) kapalıdır**: model dakikalar tuttuğundan zaman aşımına düşer (çeviri 8000, SLA 3000 token ister) ve çeviri kurulum ipucunu gölgelerdi. Çağıranlar mevcut "YZ kapalı"
 yoluna düşer (yerleşik özet, çeviri kurulum ipucu). Hızlı donanımda `TAMLIFE_YZ_AJAN_MODU=ajan` ya da `TAMLIFE_YZ_SENKRON=1` ile açılır.
 

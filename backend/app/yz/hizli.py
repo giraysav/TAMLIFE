@@ -51,6 +51,9 @@ class Rapor:
     metin: str  # gercek adlarla, kullaniciya
     yorum_girdisi: str  # kodlu, modele
     takma: Takma
+    sistem: str = ""  # bos: YORUM_SISTEM (kural tabanli analiz yorumu); Kayit Takibi RCA yorumu kendi istemini verir
+    baslik: str = "Kural tabanlı analiz bulguları:"
+    token: int = 0  # 0: YORUM_TOKEN
 
     @property
     def adimlar(self) -> list[dict[str, Any]]:
@@ -75,9 +78,23 @@ def analiz(db: Session, user: Principal, musteri_id: int | None, *, mod: str | N
     return Rapor(sonuc=s, metin=b.takma.coz(bulgu.rapor_metni(s)), yorum_girdisi=bulgu.yorum_girdisi(s), takma=b.takma)
 
 
+RCA_SISTEM = """Sen TAMLIFE panelinin TAM (Teknik Hesap Yönetimi) asistanısın. Sana kapatılmış kayıtlardan çıkarılan en sık kök neden (RCA) grupları verilir. Türkçe, kısa ve sade yaz.
+Görevin: en çok 3 grup için, her biri için tek cümleyle olası ortak nedeni ve kalıcı önlemi yaz; en sonda tek cümlelik izleme önerisi ver. Toplam en fazla 110 kelime.
+Kurallar: yalnız verilen grupları kullan; sayı, yüzde, ad ya da olgu uydurma; gruplardaki sayıları tekrarlama; müşteri ya da lokasyon adı yazma; müşteriye iletilecek metin yazma."""
+RCA_EN_COK_GRUP = 5  # yavas CPU'da istem kisa kalsin (prompt ~4 token/sn)
+RCA_TOKEN = 240
+
+
+def rca_raporu(gruplar: list[dict[str, Any]], takma: Takma) -> Rapor:
+    """Kayit Takibi RCA ortak noktalari icin model girdisi: yalniz kok neden metni (IP / e-posta / telefon ve - gercek mod haric - adlar GERI DONUSUMLU kodlanir) ve sayilar gider."""
+    satirlar = [f"{n}. ({g['adet']} kayıt, %{g['oran']}) {takma.maskele(str(g['kok_sebep'])[:200])}".rstrip() for n, g in enumerate(gruplar[:RCA_EN_COK_GRUP], start=1)]
+    s = bulgu.Sonuc(kod="RCA", ozet_satiri=f"{len(satirlar)} kök neden grubu")
+    return Rapor(sonuc=s, metin="", yorum_girdisi="\n".join(satirlar), takma=takma, sistem=RCA_SISTEM, baslik="Kök neden (RCA) grupları:", token=RCA_TOKEN)
+
+
 def _istem(r: Rapor, odak: str) -> str:
     odak = r.takma.soru(odak.strip(), ODAK_SINIRI) if odak.strip() else ""
-    return (f"TAM'ın odak notu: {odak}\n\n" if odak else "") + "Kural tabanlı analiz bulguları:\n" + r.yorum_girdisi
+    return (f"TAM'ın odak notu: {odak}\n\n" if odak else "") + r.baslik + "\n" + r.yorum_girdisi
 
 
 def bilinmeyen_sayilar(yorum: str, kaynak: str) -> list[str]:
@@ -95,8 +112,8 @@ def _metin(r: dict[str, Any]) -> str:
     return "".join(b.get("text", "") for b in (r.get("content") or []) if isinstance(b, dict) and b.get("type") == "text").strip()
 
 
-def _anahtar(istem: str, model: str) -> str:
-    return hashlib.sha256(f"{model}\n{istem}".encode()).hexdigest()
+def _anahtar(istem: str, model: str, sistem: str) -> str:
+    return hashlib.sha256(f"{model}\n{sistem}\n{istem}".encode()).hexdigest()
 
 
 def tahmin_sn() -> float | None:
@@ -132,8 +149,9 @@ def yorum(
     HAM (kodlu) metin durur; gercek ada cevirme her istekte istegin kendi defteriyle yapilir (aksi halde A musterisinin adi B'nin analizinde gorunurdu - gercek olcumde yakalandi).
     iptal: True donerse saglayici yeniden denemez (iptal edilen isin hayalet istegi yeni baslayan uygulamaya gitmesin)."""
     istem = _istem(r, odak)
+    sistem = r.sistem or YORUM_SISTEM
     model = str(saglayici.durum().get("model") or "")
-    anahtar = _anahtar(istem, model)
+    anahtar = _anahtar(istem, model, sistem)
     simdi = time.monotonic()
     with _KILIT:
         for k in [k for k, (z, _) in _ONBELLEK.items() if simdi - z > ONBELLEK_TTL_SN]:
@@ -142,14 +160,14 @@ def yorum(
     if hit is not None:
         return _sonuc(r, hit[1], onbellek=True, sure_sn=0.0)
     t0 = time.monotonic()
-    yanit = mesaj(mesajlar=[{"role": "user", "content": istem}], sistem=YORUM_SISTEM, max_tokens=YORUM_TOKEN, zaman_asimi=zaman_asimi, iptal=iptal)
+    yanit = mesaj(mesajlar=[{"role": "user", "content": istem}], sistem=sistem, max_tokens=r.token or YORUM_TOKEN, zaman_asimi=zaman_asimi, iptal=iptal)
     metin = _metin(yanit)
     sure = round(time.monotonic() - t0, 1)
     if not metin:
         return _sonuc(r, {"ham": "", "uyari": "", "model": str(yanit.get("model") or model), "kullanim": {}}, onbellek=False, sure_sn=sure)
     kul = yanit.get("usage") or {}
     ham = {
-        "ham": metin, "uyari": ", ".join(bilinmeyen_sayilar(metin, istem + YORUM_SISTEM)), "model": str(yanit.get("model") or model),
+        "ham": metin, "uyari": ", ".join(bilinmeyen_sayilar(metin, istem + sistem)), "model": str(yanit.get("model") or model),
         "kullanim": {"girdi_token": int(kul.get("input_tokens") or 0), "cikti_token": int(kul.get("output_tokens") or 0)},
     }  # fmt: skip
     with _KILIT:

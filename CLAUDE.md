@@ -18,15 +18,15 @@ Ayrıntılı mimari, kurulum ve test komutları: [README.md](README.md).
 - Envanterden IP, SNMP, e-posta, VAN/LAN ve kullanıcı adı **alınmaz ve gösterilmez**. MSSQL `tempcilist`ten yalnız CINAME ve RRD_ID okunur.
   Kaynağa `SELECT *` atılmaz; yalnız gereken sütunlar seçilir.
 - YZ yerel çalışır (`app/yz`: llama.cpp vb., dış API ve anahtar yok); ajan salt okunurdur, yazan araç eklenmez; adres başka makineyse adlar kodlanır, IP / e-posta / telefon her modda kodlanır.
-- YZ analizi iki katmanlıdır (bu sunucuda GPU ve AVX yok, model ~2 token/sn): **kural tabanlı bulgu motoru** (`bulgu.py`) raporu anında ve modelsiz üretir; **model yorumu** yalnız kullanıcı isteyince eklenir
-  (5-8 dk, 3 çekirdek; `TAMLIFE_YZ_YORUM`). Araç çağıran model ajanı (`TAMLIFE_YZ_AJAN_MODU=ajan`) hızlı donanıma kalır. Model uygulamasını panel gerektiğinde başlatır, boşta durdurur (`yerel_sunucu.py`).
+- YZ analizi iki katmanlıdır (bu sunucuda GPU ve AVX yok, 8 vCPU: 4B model ~2 token/sn): **kural tabanlı bulgu motoru** (`bulgu.py`) raporu anında ve modelsiz üretir; **model yorumu** yalnız kullanıcı isteyince eklenir
+  (3-4 dk, 6 çekirdek; `TAMLIFE_YZ_YORUM`; Kayıt Takibi RCA yorumu da aynı kuyruktaki arka plan işidir). Araç çağıran model ajanı (`TAMLIFE_YZ_AJAN_MODU=ajan`) hızlı donanıma kalır. Model uygulamasını panel gerektiğinde başlatır, boşta durdurur (`yerel_sunucu.py`).
 - Otomatik gelen veri için elle aktarma yolu, ölü kod, bayat parti bırakılmaz; bir alanı iki yer yazmaz.
 
 ## Arayüz (ekran-react)
 - Canlı paket `ekran-react/dist` kaynaktan (`src`) ileride (18 Kasım sonrası yamalar). Kaynaktan derleme dist'i ezmemeli.
 - dist JS yamasında yalnız derlenmiş CSS'te olan Tailwind sınıfları; yoksa satır içi style. Yamadan önce yedek, sonra `node --check`.
 - `dist/rapor-trafik.js` gibi yardımcı betikler değişince `dist-demo/` ve `public/` kopyaları da güncellenir.
-- Telif satırı ve proje ekibi kartı `public/telif.js` ile çizilir (arayüzde ekip bilgisi yalnız orada; NOTICE ve README'deki liste belge kopyasıdır, ekip değişince üçü birlikte güncellenir — `tests/test_arayuz_kopyalar.py` denetler; `[data-tl-telif]` işaretli iki yer: giriş notu, yan menü alt bilgisi). El yazısı betikler (`telif.js`, `yz-analiz.js`, `rapor-trafik.js`) `public/`, `dist/`, `dist-demo/` altında birebir aynı kalır (aynı test).
+- Telif satırı ve proje ekibi kartı `public/telif.js` ile çizilir (arayüzde ekip bilgisi yalnız orada; NOTICE ve README'deki liste belge kopyasıdır, ekip değişince üçü birlikte güncellenir — `tests/test_arayuz_kopyalar.py` denetler; `[data-tl-telif]` işaretli iki yer: giriş notu, yan menü alt bilgisi). El yazısı betikler ve stil (`telif.js`, `yz-analiz.js`, `rapor-trafik.js`, `duzen.css`) `public/`, `dist/`, `dist-demo/` altında birebir aynı kalır (aynı test).
   Bu öğeler büyük harf kuralından `data-harf-koru` ile muaftır (marka yazımı, e-posta ve Türkçe harfli adlar yazıldığı gibi görünür).
 
 ## Test, commit, yayın

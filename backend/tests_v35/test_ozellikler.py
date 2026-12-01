@@ -160,42 +160,62 @@ def test_onedesk_rca_ortak_noktalar_ve_oneriler(veri):
     assert {"kelime": "kablo", "adet": 3} in rca["anahtar_kelimeler"]
     assert rca["tekrar_lokasyonlar"][0]["lokasyon"] == "Gebze"
     o = veri.get("/api/v1/onedesk/oneriler").json()["data"]
-    assert o["gruplar"][0]["adet"] == 3 and o["yz"]["hazir"] is False and o["yz"]["saglayici"] == "yerlesik"
-    assert veri.post("/api/v1/onedesk/yz-yorum", headers=login_hdr(veri)).status_code == 503  # YZ varsayilan kapali
+    assert o["gruplar"][0]["adet"] == 3 and o["yz"]["hazir"] is False and "TAMLIFE_YZ_YEREL_ADRES" in o["yz"]["eksik"] and "TAMLIFE_YZ_SENKRON=1" not in o["yz"]["eksik"]
+    d = _yz_is_bekle(veri, veri.post("/api/v1/onedesk/yz-yorum", headers=login_hdr(veri)).json()["data"]["id"])  # model ayari yok: is baslar, yorum 'kapali' biter
+    assert d["durum"] == "tamam" and d["yorum_durumu"] == "kapali" and d["yorum"] == "" and "kapalı" in d["hata"]
 
 
 def login_hdr(client):
     return {"X-CSRF-Token": client.cookies.get("tamlife_csrf") or ""}
 
 
-def test_onedesk_yz_yorumu_yalniz_kok_sebep_gonderir(veri, monkeypatch):
-    """2026-11-29: YZ yorumu YEREL modelle (app.yz.saglayici, OpenAI uyumlu uc); musteri / lokasyon adi ve IP modele gitmez."""
-    from app.yz import saglayici
+def _yz_is_bekle(veri, is_id, sn=30.0):
+    import time
+
+    son = time.monotonic() + sn
+    while time.monotonic() < son:
+        d = veri.get(f"/api/v1/yz/analiz/{is_id}").json()["data"]
+        if d["durum"] != "calisiyor":
+            return d
+        time.sleep(0.05)
+    raise AssertionError("yz isi bitmedi")
+
+
+def test_onedesk_yz_yorumu_arka_planda_yalniz_kok_sebep_gonderir_yavas_profilde_de_calisir(veri, monkeypatch):
+    """2026-12-01: Kayit Takibi YZ yorumu ARKA PLAN isidir (senkron kapisi yavas sunucuda butonu kapali tutuyordu): model ayarliysa SENKRON olmadan da calisir, kuyruk /
+    iptal YZ Analizi ile ortaktir. Yalniz kok neden metni ve sayilar gider; musteri / lokasyon adi ve IP gitmez (IP geri donusumlu kodlanir, yanitta gercek deger)."""
+    from app.yz import hizli, isler, saglayici
 
     hdr = login_ok(veri)
+    isler.sifirla()
+    hizli.onbellegi_temizle()
     with Session(engine()) as db:
         _kayit(db, root_cause="Fiber kablo kesildi (devre 12, cihaz 10.9.8.7)", external_key="y1", customer_label="Gizli Musteri A.S.", location="Gizli Lokasyon")
         db.commit()
-    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL", "TAMLIFE_YZ_VERI_MODU"):
+    for ad in ("TAMLIFE_YZ_YEREL_ADRES", "TAMLIFE_YZ_YEREL_MODEL", "TAMLIFE_YZ_VERI_MODU", "TAMLIFE_YZ_SENKRON", "TAMLIFE_YZ_AJAN_MODU", "TAMLIFE_YZ_YORUM"):
         monkeypatch.delenv(ad, raising=False)
-    assert veri.post("/api/v1/onedesk/yz-yorum", headers=hdr).status_code == 503  # yerel uygulama ayari yok
     monkeypatch.setenv("TAMLIFE_YZ_YEREL_ADRES", "http://127.0.0.1:8088")
     monkeypatch.setenv("TAMLIFE_YZ_YEREL_MODEL", "yerel-model")
-    monkeypatch.setenv("TAMLIFE_YZ_SENKRON", "1")  # senkron tek seferlik YZ cagrilari yavas donanimda kapali (hizli mod); burada acilir
     gonderilen = {}
 
     def sahte(url, basliklar, govde, zaman_asimi):
-        gonderilen["govde"] = govde.decode("utf-8")
-        gonderilen["adres"] = url
-        return {"choices": [{"finish_reason": "stop", "message": {"content": "1. Fiber yedekliliği sağlayın."}}]}
+        gonderilen.update(govde=govde.decode("utf-8"), adres=url, zaman_asimi=zaman_asimi)
+        return {"choices": [{"finish_reason": "stop", "message": {"content": "1. Fiber yedekliliği sağlayın. Cihaz IP-01 izlensin."}}], "usage": {"prompt_tokens": 90, "completion_tokens": 20}}
 
     monkeypatch.setattr(saglayici, "_gonder", sahte)
+    assert veri.get("/api/v1/onedesk/oneriler").json()["data"]["yz"] == {"hazir": True, "model": "yerel-model", "eksik": [], "tahmin_sn": None}  # SENKRON yok: yine hazir
     r = veri.post("/api/v1/onedesk/yz-yorum", headers=hdr)
-    assert r.status_code == 200 and "Fiber yedekliliği" in r.json()["data"]["yorum"]
-    assert gonderilen["adres"] == "http://127.0.0.1:8088/v1/chat/completions"
+    assert r.status_code == 200
+    d = _yz_is_bekle(veri, r.json()["data"]["id"])
+    assert d["durum"] == "tamam" and d["tur"] == "rca" and d["yorum_durumu"] == "hazir"
+    assert "Fiber yedekliliği" in d["yorum"] and "10.9.8.7" in d["yorum"] and "IP-01" not in d["yorum"]  # kodlar yerelde gercek degerle geri konur
+    assert gonderilen["adres"] == "http://127.0.0.1:8088/v1/chat/completions" and gonderilen["zaman_asimi"] > 40  # uzun model suresi (senkron 40 sn degil)
     assert "Fiber kablo kesildi" in gonderilen["govde"] and "Gizli Musteri" not in gonderilen["govde"] and "Gizli Lokasyon" not in gonderilen["govde"]
-    assert "10.9.8.7" not in gonderilen["govde"] and "IP-01" in gonderilen["govde"]  # IP kodlanir (geri donusumlu maskeleme)
-    assert veri.get("/api/v1/onedesk/oneriler").json()["data"]["yz"] == {"saglayici": "yerel", "hazir": True, "model": "yerel-model", "eksik": []}
+    assert "10.9.8.7" not in gonderilen["govde"] and "IP-01" in gonderilen["govde"]
+    gecmis = veri.get("/api/v1/yz/gecmis").json()["data"]["analizler"]
+    assert gecmis[0]["soru"].startswith("Kayıt Takibi RCA yorumu")  # gecmiste ayirt edilir
+    isler.sifirla()
+    hizli.onbellegi_temizle()
 
 
 def test_onedesk_yonetici_hepsini_personel_kendi_kartlarini_gorur(veri, monkeypatch):

@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from app.audit import audit_log
 from app.db import get_db
 from app.erisim import Erisim, modul_erisim
+from app import musteri_alani
 from app.onedesk import servis
 from app.ortak import ok
+from app.yz import isler
 
 router = APIRouter(prefix="/api/v1/onedesk", tags=["onedesk"])
 erisim = modul_erisim("onedesk")
@@ -40,7 +42,9 @@ def oneriler(yil: int | None = Yil, e: Erisim = Depends(erisim), db: Session = D
 
 
 @router.post("/yz-yorum")
-def yz_yorum(yil: int | None = Yil, e: Erisim = Depends(erisim), db: Session = Depends(get_db)):
-    sonuc = servis.yz_yorumu(db, e.user, yil)
-    audit_log.remember(actor=e.user.username, action="onedesk.yz_yorum", outcome="allow", module_key="onedesk", detail=f"yil={sonuc['yil']}")
-    return ok(sonuc)
+def yz_yorum(yil: int | None = Yil, e: Erisim = Depends(erisim)):
+    """Cozum tavsiyeleri > YZ yorumu: arka plan isi baslatir ({id}); ilerleme / sonuc GET /api/v1/yz/analiz/{id}. Yavas modelde yorum dakikalar surer:
+    senkron beklenmez, yerel model kuyrugu YZ Analizi ile ortaktir."""
+    is_id = isler.baslat(e.user, "", None, musteri_alani.secili(), tur="rca", yil=yil)
+    audit_log.remember(actor=e.user.username, action="onedesk.yz_yorum", outcome="allow", module_key="onedesk", detail=f"is={is_id} yil={yil}")
+    return ok({"id": is_id})

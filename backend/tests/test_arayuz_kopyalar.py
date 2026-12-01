@@ -15,7 +15,7 @@ import pytest
 
 KOK = Path(__file__).resolve().parents[2]
 ARAYUZ = KOK / "ekran-react"
-BETIKLER = ("telif.js", "yz-analiz.js", "rapor-trafik.js")
+BETIKLER = ("telif.js", "yz-analiz.js", "rapor-trafik.js", "duzen.css")
 
 
 @pytest.mark.parametrize("ad", BETIKLER)

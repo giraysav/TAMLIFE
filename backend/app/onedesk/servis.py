@@ -17,9 +17,10 @@ from sqlalchemy.orm import Session
 
 from app import gorunurluk, musteri_alani
 from app.models import Customer, OnedeskRecord
-from app.onedesk import rca, yz
+from app.onedesk import rca
 from app.ortak import UygulamaHatasi, iso, simdi
 from app.session import Principal
+from app.yz import hizli, saglayici
 
 TURLER = ("alarm", "talep", "sikayet")
 KAPSAMLAR = ("acik", "kapali")
@@ -246,6 +247,13 @@ def _rca_hesapla(db: Session, user: Principal, yil: int) -> dict:
     }
 
 
+def yz_durumu() -> dict:
+    """YZ yorumu karti: model ayarliysa ve yorum kapatilmadiysa hazir. Yorum ARKA PLANDA uretilir (isler, tur=rca), senkron kapisi (yz.durum) burada gecerli degildir;
+    eksik yalniz gercekten eksik ayarlari listeler."""
+    d = saglayici.durum()
+    return {"hazir": bool(d["hazir"]) and saglayici.yorum_modu() != "kapali", "model": d["model"], "eksik": d["eksik"], "tahmin_sn": hizli.tahmin_sn()}
+
+
 def oneriler(db: Session, user: Principal, yil: int | None = None) -> dict:
     """Cozum tavsiyeleri: yerlesik (kural tabanli, her zaman) + LLM durumu."""
     ozet = rca_ozeti(db, user, yil)
@@ -255,11 +263,5 @@ def oneriler(db: Session, user: Principal, yil: int | None = None) -> dict:
         "gruplar": [
             {"kok_sebep": g["kok_sebep"], "adet": g["adet"], "oran": g["oran"], "oneriler": g["oneriler"]} for g in ozet["ortak_noktalar"]
         ],
-        "yz": yz.durum(),
+        "yz": yz_durumu(),
     }
-
-
-def yz_yorumu(db: Session, user: Principal, yil: int | None = None) -> dict:
-    """LLM yorumu (acik degilse 503). Yalniz kok sebep metni ve sayilar modele gider."""
-    ozet = rca_ozeti(db, user, yil)
-    return {"yil": ozet["yil"], "yorum": yz.yorumla(ozet["ortak_noktalar"]), "model": yz.durum()["model"]}

@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Giray Sav. Tum haklari saklidir. TAMLIFE paneli - izinsiz kopyalanamaz, dagitilamaz.
-"""Tek seferlik YZ metin uretimi (RCA cozum yorumu, Radar yorumu, aylik rapor SLA ozeti ve ceviri yedegi). Varsayilan KAPALI.
+"""Tek seferlik SENKRON YZ metin uretimi (Radar yorumu, aylik rapor SLA ozeti ve ceviri yedegi). Varsayilan KAPALI. (RCA cozum yorumu artik arka plan isidir: app.yz.isler tur=rca.)
 
 2026-11-29: bu cagrilar TAM analiz ajaniyla (app/yz) AYNI cekirdegi kullanir: YEREL YZ uygulamasi (app.yz.saglayici; llama.cpp server / Ollama /
 LM Studio, OpenAI uyumlu uc) ve AYNI ayarlar (TAMLIFE_YZ_YEREL_ADRES, TAMLIFE_YZ_YEREL_MODEL; bkz. app/yz/saglayici.py). Disariya (bulut API) hicbir
@@ -18,7 +18,6 @@ from app.ortak import UygulamaHatasi
 from app.yz import araclar, saglayici
 
 ZAMAN_ASIMI = 40
-EN_COK_GRUP = 8
 
 
 SENKRON_KAPALI = ("TAMLIFE_YZ_SENKRON=1",)
@@ -32,23 +31,6 @@ def durum() -> dict[str, Any]:
     izin = saglayici.senkron_izin()
     hazir = d["hazir"] and izin
     return {"saglayici": d["saglayici"] if hazir else "yerlesik", "hazir": hazir, "model": d["model"] if hazir else None, "eksik": [*d["eksik"], *([] if izin else SENKRON_KAPALI)]}
-
-
-def istem(gruplar: list[dict]) -> str:
-    satirlar = [
-        f"{i}. ({g['adet']} kayıt, %{g['oran']}) {str(g['kok_sebep'])[:300]}" for i, g in enumerate(gruplar[:EN_COK_GRUP], start=1)
-    ]
-    return (
-        "Bir telekom hizmet yönetimi ekibinin kapatılmış alarm/talep/şikayet kayıtlarından çıkarılan en sık kök neden (RCA) grupları aşağıda.\n"
-        "Bu gruplar için önceliklendirilmiş, uygulanabilir ve kalıcı çözüm önerileri yaz. Her grup için: olası ortak neden, kalıcı önlem, "
-        "izleme/ölçüm önerisi. Kısa ve madde madde, Türkçe yaz. Müşteri veya lokasyon adı uydurma.\n\n" + "\n".join(satirlar)
-    )
-
-
-def yorumla(gruplar: list[dict]) -> str:
-    if not gruplar:
-        raise UygulamaHatasi(400, "Yorumlanacak kök neden kaydı yok.")
-    return tamamla(istem(gruplar), max_tokens=1200)
 
 
 def tamamla(icerik: str, *, sistem: str = "", max_tokens: int = 1200, zaman_asimi: int = ZAMAN_ASIMI, sinir: int = 6000) -> str:

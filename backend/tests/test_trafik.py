@@ -231,19 +231,31 @@ def test_imt_ile_grafik_tum_devreler_ve_tum_metrikler(istemci):
     assert istemci.post(f"/api/v1/musteri/{mid}/rapor/devreler", json={"imt": "-"}).status_code == 422
 
 
-def test_rapor_kazanci_cati_ve_istirak_toplami(istemci):
+def test_rapor_kazanci_yalniz_gonderilen_raporlar_5_dk_adam_gun(istemci):
+    """2026-12-01 kullanici: adam-gun YALNIZ raporu gonderilen musteriler uzerinden, rapor basina 5 dk. Katalogdaki kart sayisi (cati + istirak) etkilemez."""
     from conftest import musteri_ekle
+    from sqlalchemy import select
+
+    from app.models import AppUser, Report
+    from app.ortak import rapor_donemi, simdi
 
     kullanici_ekle("yonetici", "admin")
     a = musteri_ekle("Cati A")
-    musteri_ekle("Istirak A1", ust=a)
-    musteri_ekle("Istirak A2", ust=a)
-    musteri_ekle("Cati B")
-    musteri_ekle("Toptan C", segment="WHOLESALE")  # baska alandaki kart da sayilir
+    musteri_ekle("Istirak A1", ust=a)  # istirak: kart sayisi artar, kazanc degismez
+    b = musteri_ekle("Cati B")
+    musteri_ekle("Toptan C", segment="WHOLESALE")
     giris(istemci, "yonetici")
+    yil, ay = rapor_donemi(simdi())
     k = istemci.get("/api/v1/rapor/durum").json()["data"]["kazanc"]
-    assert (k["cati"], k["istirak"], k["musteri"], k["dakika"]) == (3, 2, 5, 15)
-    assert k["saat_ay"] == 1.2 and k["adam_gun_ay"] == 0.2 and "5 müşteri (3 çatı + 2 iştirak)" in k["metin"]
+    assert (k["atilan"], k["dakika"], k["saat_ay"], k["adam_gun_ay"]) == (0, 5, 0.0, 0.0)  # hic rapor gonderilmedi: kazanc 0 (4 kart olsa da)
+    with oturum() as db:
+        yonetici = db.scalar(select(AppUser.id).where(AppUser.username == "yonetici"))
+        for musteri in (a, b):
+            db.add(Report(user_id=yonetici, customer_id=musteri, report_month=ay, report_year=yil, created_at=simdi()))
+        db.commit()
+    k = istemci.get("/api/v1/rapor/durum").json()["data"]["kazanc"]
+    assert (k["atilan"], k["saat_ay"], k["adam_gun_ay"]) == (2, 0.2, 0.02)  # 2 rapor x 5 dk = 10 dk
+    assert k["deger"] == "0,02 adam-gün" and "gönderilen 2 rapor × 5 dk" in k["metin"] and k["yil_atilan"] >= 2
 
 
 def test_kopya_saatler_atilir_ayni_saat_tek_noktada_birlesir():

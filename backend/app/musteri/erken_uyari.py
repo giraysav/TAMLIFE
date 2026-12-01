@@ -81,6 +81,7 @@ def _cumle(parcalar: list[str]) -> str:
 def _puanla(s: _Sinyal) -> dict:
     """Sinyallerden puan ve "neden" satırları. Her neden kendi katkısıyla birlikte döner; en büyük katkı önce."""
     nedenler: list[tuple[int, str, str]] = []  # (puan, tür, metin)
+    ci_adi: dict[str, str] = {}  # tür -> CI adı: arayüz CI adını metinden ayrı rozet olarak gösterir (okunurluk)
 
     taban = s.alarm_taban * PENCERE_GUN / TABAN_GUN
     if s.alarm_son >= 5:
@@ -105,6 +106,7 @@ def _puanla(s: _Sinyal) -> dict:
     if s.tekrar:
         # puan en kötü CI'ya göre (müşterinin büyüklüğünden bağımsız): aynı hat ne kadar sık düşüyor
         ci, adet = max(s.tekrar.items(), key=lambda x: x[1])
+        ci_adi["tekrar"] = ci
         p = TAVAN["tekrar"] if adet >= 20 else 14 if adet >= 6 else 7
         nedenler.append((p, "tekrar", m(
             f"Aynı CI'da tekrarlayan alarm: {ci} son {PENCERE_GUN} günde {_sayi(adet)} kez"
@@ -119,6 +121,7 @@ def _puanla(s: _Sinyal) -> dict:
         if kayip is not None and kayip > KAYIP_ESIGI:
             parcalar.append(m(f"paket kaybı {_yuzde(kayip)}", f"packet loss {_yuzde(kayip)}"))
         if parcalar:
+            ci_adi["devre"] = ci
             nedenler.append((TAVAN["devre"], "devre", m("Rapor devresi bu ay: ", "Report circuit this month: ") + ", ".join(parcalar) + f" ({ci})"))
             break  # bir devre yeter; puan tavanı tek
 
@@ -127,7 +130,7 @@ def _puanla(s: _Sinyal) -> dict:
     return {
         "puan": puan,
         "seviye": seviye(puan),
-        "nedenler": [{"tur": t, "puan": p, "metin": metin} for p, t, metin in nedenler if p > 0],
+        "nedenler": [{"tur": t, "puan": p, "metin": metin, "ci": ci_adi.get(t)} for p, t, metin in nedenler if p > 0],
     }
 
 

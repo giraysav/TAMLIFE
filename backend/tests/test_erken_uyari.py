@@ -59,6 +59,14 @@ def test_devre_esigi():
     assert kotu["puan"] == eu.TAVAN["devre"] and "%99,00" in kotu["nedenler"][0]["metin"]
 
 
+def test_neden_satirina_ci_adi_ayri_alan_olarak_eklenir_arayuz_rozet_gosterir():
+    """2026-12-01: erken uyari satirlari okunur olsun: CI adi metinden ayri `ci` alaninda gelir (arayuz rozet yapar); CI'siz nedenlerde None."""
+    p = puan(alarm_son=60, alarm_taban=10, sikayet_son=2, tekrar={"ci-a": 20, "ci-b": 3}, devre=[("ci-dev", 0.99, 0.0)])
+    ci = {n["tur"]: n["ci"] for n in p["nedenler"]}
+    assert ci["tekrar"] == "ci-a" and ci["devre"] == "ci-dev" and ci["alarm"] is None and ci["sikayet"] is None
+    assert "ci-a" in next(n["metin"] for n in p["nedenler"] if n["tur"] == "tekrar")  # metin aynen kalir (bildirim / YZ tuketicileri)
+
+
 def test_toplam_100de_kirpilir_ve_nedenler_buyukten_kucuge():
     p = puan(alarm_son=500, alarm_taban=10, sikayet_son=9, sikayet_acik=9, bekleyen_is=9, tekrar={"x": 99}, devre=[("d", 0.1, 0.9)])
     assert p["puan"] == 100 and p["seviye"] == "kritik"

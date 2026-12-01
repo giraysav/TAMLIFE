@@ -28,7 +28,7 @@ from app.dil import secili as dil_secili
 from app.models import Customer, YzAnaliz
 from app.ortak import UygulamaHatasi, simdi
 from app.session import Principal
-from app.yz import ajan, hizli, saglayici, yerel_sunucu
+from app.yz import ajan, araclar, hizli, saglayici, yerel_sunucu
 
 KAYIT = logging.getLogger("tamlife.yz")
 YORUM_BASLIGI = "## YZ yorumu (yerel model; bulgularla birlikte okuyun)"  # kucuk model: akici ama hatali olabilir; kullaniciya acikca soylenir
@@ -62,6 +62,9 @@ class Is:
     yorum_baslangic: float | None = None
     yorum_bitis: float | None = None
     yorum_uyari: str = ""
+    yorum_metni: str = ""  # yalniz model yorumu (uyari dahil): Kayit Takibi RCA karti raporsuz, yalniz yorumu gosterir
+    tur: str = "analiz"  # analiz | rca (Kayit Takibi > Cozum tavsiyeleri > YZ yorumu: ayni kuyruk / iptal / gecmis altyapisi)
+    yil: int | None = None  # rca: kok neden yili
     dil: str = "tr"  # istegin dili: arka plan is parcacigi bos baglamla baslar (ContextVar kopyalanmaz), hata mesajlari bu dilde uretilsin
 
 
@@ -95,11 +98,11 @@ def sifirla() -> None:
         YORUM_SIRASI = threading.Semaphore(1)
 
 
-def baslat(user: Principal, soru: str, musteri_id: int | None, alan: str, *, yorum: bool | None = None, hedef: Any = None) -> str:
+def baslat(user: Principal, soru: str, musteri_id: int | None, alan: str, *, yorum: bool | None = None, hedef: Any = None, tur: str = "analiz", yil: int | None = None) -> str:
     """Yeni analiz isi acar; is kimligi doner. Ajan modunda model hazir degilse 503 ve soru gerekir; hizli modda model olmadan da calisir (yalniz yorum atlanir).
     yorum: hizli modda model yorumu istendi mi (None: TAMLIFE_YZ_YORUM varsayilani; bkz. saglayici.yorum_istenir_mi).
     Kullanicinin etkin isi varsa 409; panel doluysa 429. hedef: testler (is govdesi)."""
-    if saglayici.ajan_modu() == "ajan":
+    if tur == "analiz" and saglayici.ajan_modu() == "ajan":
         saglayici.hazir_olmali()
         if len(soru) < 5:
             raise UygulamaHatasi(422, m("Soru en az 5 karakter olmalı.", "The question must be at least 5 characters."))
@@ -110,7 +113,7 @@ def baslat(user: Principal, soru: str, musteri_id: int | None, alan: str, *, yor
             raise UygulamaHatasi(409, m("Devam eden bir analiziniz var; bitmesini bekleyin ya da iptal edin.", "You already have an analysis running; wait for it or cancel it."))
         if len(etkin) >= EN_COK_ETKIN:
             raise UygulamaHatasi(429, m("Şu an çok sayıda analiz çalışıyor; birkaç dakika sonra deneyin.", "Too many analyses are running; try again in a few minutes."))
-        i = Is(id=uuid.uuid4().hex[:12], kullanici=user.username, customer_id=musteri_id, soru=soru, yorum_iste=saglayici.yorum_istenir_mi(yorum), dil=dil_secili())
+        i = Is(id=uuid.uuid4().hex[:12], kullanici=user.username, customer_id=musteri_id, soru=soru, yorum_iste=saglayici.yorum_istenir_mi(yorum) if tur == "analiz" else True, dil=dil_secili(), tur=tur, yil=yil)
         _ISLER[i.id] = i
     threading.Thread(target=hedef or _kos, args=(i, user, alan), name=f"yz-{i.id}", daemon=True).start()
     return i.id
@@ -118,6 +121,8 @@ def baslat(user: Principal, soru: str, musteri_id: int | None, alan: str, *, yor
 
 def _etiket(db: Session, i: Is) -> str:
     """Hizli modda odak notu istege bagli: bos soru ile kaydedilen analiz gecmiste ayirt edilemezdi. Etiket 'Alfa Holding analizi' / 'Portföy analizi'."""
+    if i.tur == "rca":
+        return m(f"Kayıt Takibi RCA yorumu ({i.yil})", f"Record Tracking RCA commentary ({i.yil})")
     if i.customer_id is None:
         return m("Portföy analizi", "Portfolio analysis")
     ad = db.scalar(select(Customer.name).where(Customer.id == i.customer_id))
@@ -163,6 +168,31 @@ def _hizli(i: Is, user: Principal, mod: str) -> str:
     else:
         i.model = d["model"] or ""
         _yorum(i, r)
+    i.durum = "tamam"
+    return mod
+
+
+def _rca(i: Is, user: Principal, mod: str) -> str:
+    """Kayit Takibi > Cozum tavsiyeleri > YZ yorumu: kok neden gruplari (yalniz kok neden metni ve sayilar) yerel modele verilir, yorum arka planda gelir. Yerlesik
+    oneriler sayfada zaten vardir; bu is yalniz model yorumudur (rapor yok). Kuyruk, iptal, onbellek ve kullanici basina tek yorum siniri YZ Analizi ile ortaktir."""
+    from app.onedesk import servis as onedesk_servis  # dairesel ice aktarmayi onler
+
+    with oturum() as db:
+        ozet = onedesk_servis.rca_ozeti(db, user, i.yil)
+        takma = araclar.takma_olustur(db, mod)
+    i.yil = ozet["yil"]
+    gruplar = ozet["ortak_noktalar"]
+    i.kullanim = {"mod": "rca", "arac": 0, "tur": 0, "girdi_token": 0, "cikti_token": 0, "grup": len(gruplar)}
+    d = saglayici.durum()
+    if not gruplar:
+        i.yorum_durumu = "kapali"
+        i.hata = m("Bu yıl için kök nedeni girilmiş kapanan kayıt yok.", "There are no closed records with a root cause for this year.")
+    elif not d["hazir"] or saglayici.yorum_modu() == "kapali":
+        i.yorum_durumu = "kapali"
+        i.hata = m("YZ yorumu şu an kapalı.", "The AI commentary is currently off.")
+    else:
+        i.model = d["model"] or ""
+        _yorum(i, hizli.rca_raporu(gruplar, takma))
     i.durum = "tamam"
     return mod
 
@@ -221,8 +251,12 @@ def _yorum(i: Is, r: hizli.Rapor) -> None:
             i.yorum_durumu, i.yorum_hata = "hata", m("YZ boş yorum döndürdü.", "The AI returned an empty commentary.")
         else:
             y = kutu["yorum"]
-            i.yanit = r.metin + "\n\n" + YORUM_BASLIGI + "\n" + y["yorum"] + (f"\n\n**Dikkat:** bu yorumdaki şu sayılar bulgularda geçmiyor, doğrulayın: {y['uyari']}." if y["uyari"] else "")
+            i.yanit = (
+                r.metin + "\n\n" + YORUM_BASLIGI + "\n" + y["yorum"] + (f"\n\n**Dikkat:** bu yorumdaki şu sayılar bulgularda geçmiyor, doğrulayın: {y['uyari']}." if y["uyari"] else "")
+                if r.metin else y["yorum"]  # rapor yoksa (RCA yorumu) yalniz yorum
+            )
             i.yorum_uyari = y["uyari"]
+            i.yorum_metni = y["yorum"] + (m(f" Dikkat: şu sayılar gruplarda geçmiyor, doğrulayın: {y['uyari']}.", f" Note: these numbers are not in the groups, please verify: {y['uyari']}.") if y["uyari"] else "")
             i.model = y["model"] or i.model
             i.kullanim = {**i.kullanim, "tur": 1, **y["kullanim"], "onbellek": y["onbellek"]}
             i.yorum_durumu = "hazir"
@@ -244,7 +278,7 @@ def _kos(i: Is, user: Principal, alan: str) -> None:
     dil_jetonu = dil_ayarla(i.dil)
     mod = saglayici.veri_modu()
     try:
-        mod = _ajan(i, user) if saglayici.ajan_modu() == "ajan" else _hizli(i, user, mod)
+        mod = _rca(i, user, mod) if i.tur == "rca" else _ajan(i, user) if saglayici.ajan_modu() == "ajan" else _hizli(i, user, mod)
     except ajan.Iptal:
         i.durum, i.hata = "iptal", m("Analiz iptal edildi.", "The analysis was cancelled.")
     except UygulamaHatasi as e:
@@ -279,7 +313,7 @@ def oku(is_id: str, user: Principal, ilk: int = 0) -> dict[str, Any]:
         return {
             "id": i.id, "durum": i.durum if i.bitis is not None else "calisiyor", "iz": iz[max(0, ilk):], "iz_sayisi": len(iz), "yanit": i.yanit, "hata": i.hata, "kullanim": i.kullanim,
             "model": i.model, "gecen_sn": round((i.bitis or simdi) - i.baslangic, 1), "kayit_id": i.kayit_id,
-            "yorum_durumu": i.yorum_durumu, "yorum_hata": i.yorum_hata, "yorum_uyari": i.yorum_uyari,
+            "yorum_durumu": i.yorum_durumu, "yorum_hata": i.yorum_hata, "yorum_uyari": i.yorum_uyari, "yorum": i.yorum_metni, "tur": i.tur,
             "yorum_gecen_sn": round((i.yorum_bitis or simdi) - i.yorum_baslangic, 1) if i.yorum_baslangic is not None else 0.0, "yorum_tahmin_sn": hizli.tahmin_sn(),
         }  # fmt: skip
 

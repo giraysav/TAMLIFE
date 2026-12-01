@@ -1,0 +1,9 @@
+/* TAMLIFE (c) 2026 Giray Sav - Tum haklari saklidir. Izinsiz kopyalanamaz, dagitilamaz. */
+/* Genel yerlesim korumasi (2026-12-01 kullanici: "RCA alanindaki yazilar saga kaymis, yarisi kaybolmus ... tum alanlarda yazilar ve alanlar standart olsun").
+   Kok neden: ic ice `grid` duzenlerinde (min-width:auto) tek bir kisaltilmayan uzun satir (musteri unvani + CI adi) tum izi (track) 2000 px'e genisletiyordu;
+   kart `overflow-hidden` oldugundan sag taraf kesiliyordu. Kurallar sifir ozgullukludur (:where): bir bilesen kendi min-w / break kuralini verirse o gecerlidir.
+   - grid cocuklari kendi izinden buyuyup paneli tasirmaz (min-width:0)
+   - paragraf / liste / baslik / etiket / kod icindeki bosluksuz uzun sozcukler (CI adi, e-posta) gerekirse satir sonunda kirilir
+   Tablo hucreleri (td/th) kapsam disidir: sayi sutunlari rakam rakam kirilmasin; tablolar kendi kaydirma kabinda kalir. */
+main :where(.grid) > * { min-width: 0; }
+main :where(p, li, h1, h2, h3, h4, h5, h6, dd, dt, label, summary, figcaption, blockquote, code) { overflow-wrap: anywhere; }
